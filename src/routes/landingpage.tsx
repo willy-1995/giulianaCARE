@@ -163,7 +163,7 @@ function Landinpage() {
       <div className="section">
         <div className="welcome-text">
           <h1>giulianaCARE - Dein Partner in der Seniorenbetreuung</h1>
-          <div className="slider-container">
+          <div className="slider-container-landing">
             {slidesData.map((text, index) => (
               <div
                 key={index}
