@@ -273,7 +273,7 @@ if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
                     break;
                 }
 
-                // Standard: Registrierung einer neuen Einrichtung
+                // Standard: Registrierung einer neuen Einrichtung (ohne Token)
                 $companyName     = trim($input['company_name'] ?? '');
                 $institutionType = trim($input['institution_type'] ?? '');
                 $country         = trim($input['country'] ?? '');
@@ -331,17 +331,10 @@ if (basename(__FILE__) === basename($_SERVER['SCRIPT_FILENAME'] ?? '')) {
                 );
 
                 if ($createdInstitution) {
-                    $token = createJWT(
-                        (int)$createdInstitution['id'],
-                        $createdInstitution['email'],
-                        $createdInstitution['role']
-                    );
-
                     http_response_code(201);
                     echo json_encode([
                         "success"     => true,
                         "message"     => "Einrichtung erfolgreich registriert.",
-                        "token"       => $token,
                         "institution" => $createdInstitution,
                     ]);
                 } else {
