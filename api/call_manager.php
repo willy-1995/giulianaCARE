@@ -501,11 +501,6 @@ PROMPT;
             "Guten Tag " . $titlePrefix . $fullName
                 . ", hier ist die Assistenz von Dschuliana Kär. Ich wollte kurz fragen, ob bei Ihnen alles in Ordnung ist?",
 
-            'voice' => [
-                'provider' => 'google',
-                'voiceId' => 'de-DE-Chirp3-HD-Aoede',
-                'speed' => 1.05
-            ],
             'transcriber' => [
                 'provider' => 'deepgram',
                 'model' => 'nova-2',
@@ -1229,11 +1224,6 @@ function executeDirectTestCall($phone)
 
         'assistantOverrides' => [
             'firstMessage' => "Guten Tag! Dies ist ein Testanruf.",
-            'voice' => [
-                'provider' => 'google',
-                'voiceId' => 'de-DE-Chirp3-HD-Aoede',
-                'speed' => 1.05
-            ],
             'transcriber' => [
                 'provider' => 'deepgram',
                 'model' => 'nova-2',
