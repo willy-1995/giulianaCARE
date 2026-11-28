@@ -1,7 +1,7 @@
 
 <?php
 
-
+/*
 
 ini_set('display_errors', '0');
 error_reporting(E_ALL);
@@ -23,526 +23,346 @@ echo json_encode([
 ]);
 
 exit;
+*/
 
-/*
+
+
 declare(strict_types=1);
 
-// ============================================
-// OPENAI SIP WEBHOOK DEBUG LOGGING
-// ============================================
+/*
+ * OpenAI SIP Webhook – Diagnostik und Anrufannahme
+ * Isolierter Test ohne Telecare-Logik
+ */
 
-error_reporting(E_ALL);
 ini_set('display_errors', '0');
-ini_set('log_errors', '1');
-
-$webhookLogFile = __DIR__ . '/openai_sip_debug.log';
-
-function sipWebhookLog(string $message, array $context = []): void
-{
-    global $webhookLogFile;
-
-    $timestamp = date('Y-m-d H:i:s');
-
-    $contextText = !empty($context)
-        ? ' | ' . json_encode(
-            $context,
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        )
-        : '';
-
-    error_log(
-        '[' . $timestamp . '] ' . $message . $contextText . PHP_EOL,
-        3,
-        $webhookLogFile
-    );
-}
-
-// ============================================
-// EXCEPTION HANDLER
-// ============================================
-
-set_exception_handler(function (Throwable $e): void {
-    sipWebhookLog('UNCAUGHT EXCEPTION', [
-        'message' => $e->getMessage(),
-        'file' => $e->getFile(),
-        'line' => $e->getLine()
-    ]);
-
-    http_response_code(500);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Internal server error'
-    ]);
-});
-
-// ============================================
-// FATAL ERROR HANDLER
-// ============================================
-
-register_shutdown_function(function (): void {
-    $error = error_get_last();
-
-    if ($error !== null) {
-        $fatalTypes = [
-            E_ERROR,
-            E_PARSE,
-            E_CORE_ERROR,
-            E_COMPILE_ERROR
-        ];
-
-        if (in_array($error['type'], $fatalTypes, true)) {
-            sipWebhookLog('FATAL PHP ERROR', [
-                'message' => $error['message'],
-                'file' => $error['file'],
-                'line' => $error['line']
-            ]);
-        }
-    }
-});
-
-// ============================================
-// INITIALIZATION
-// ============================================
+error_reporting(E_ALL);
 
 header('Content-Type: application/json; charset=utf-8');
 
-sipWebhookLog('WEBHOOK SCRIPT START', [
-    'method' => $_SERVER['REQUEST_METHOD'] ?? 'unknown',
-    'remote' => $_SERVER['REMOTE_ADDR'] ?? 'unknown'
-]);
+$logFile = __DIR__ . '/openai_sip_debug.log';
 
-// ============================================
-// ENVIRONMENT
-// ============================================
+function logWebhook(string $message, array $data = []): void
+{
+    global $logFile;
 
-sipWebhookLog('Loading envloader.php');
+    $entry = date('Y-m-d H:i:s')
+        . ' | ' . $message;
+
+    if (!empty($data)) {
+        $entry .= ' | ' . json_encode(
+            $data,
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        );
+    }
+
+    $entry .= PHP_EOL;
+
+    error_log($entry, 3, $logFile);
+}
+
+function respond(int $status, array $data): void
+{
+    http_response_code($status);
+
+    echo json_encode(
+        $data,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    );
+
+    exit;
+}
 
 try {
+
+    logWebhook('WEBHOOK START');
+
+    // --------------------------------------------------
+    // 1. Header auslesen
+    // --------------------------------------------------
+
+    $headers = function_exists('getallheaders')
+        ? getallheaders()
+        : [];
+
+    // Header-Namen vereinheitlichen
+    $normalizedHeaders = [];
+
+    foreach ($headers as $key => $value) {
+        $normalizedHeaders[strtolower($key)] = $value;
+    }
+
+    $webhookId = $normalizedHeaders['webhook-id'] ?? '';
+    $webhookTimestamp = $normalizedHeaders['webhook-timestamp'] ?? '';
+    $webhookSignature = $normalizedHeaders['webhook-signature'] ?? '';
+
+    logWebhook('HEADER RECEIVED', [
+        'webhook_id' => $webhookId,
+        'timestamp' => $webhookTimestamp,
+        'signature_received' => !empty($webhookSignature)
+    ]);
+
+    // --------------------------------------------------
+    // 2. Request Body auslesen
+    // --------------------------------------------------
+
+    $rawBody = file_get_contents('php://input');
+
+    logWebhook('RAW BODY RECEIVED', [
+        'length' => strlen($rawBody)
+    ]);
+
+    if ($rawBody === false || $rawBody === '') {
+        logWebhook('ERROR: EMPTY BODY');
+        respond(400, ['error' => 'Empty request body']);
+    }
+
+    $event = json_decode($rawBody, true);
+
+    if (!is_array($event)) {
+        logWebhook('ERROR: INVALID JSON');
+        respond(400, ['error' => 'Invalid JSON']);
+    }
+
+    logWebhook('JSON DECODE SUCCESS', [
+        'event_id' => $event['id'] ?? null,
+        'event_type' => $event['type'] ?? null
+    ]);
+
+    // --------------------------------------------------
+    // 3. Umgebungsvariablen laden
+    // --------------------------------------------------
+
     require_once __DIR__ . '/envloader.php';
+
+    $apiKey = $_ENV['API_KEY_OPENAI'] ?? '';
+    $webhookSecret = $_ENV['OPENAI_WEBHOOK_SECRET'] ?? '';
+
+    if ($apiKey === '') {
+        logWebhook('ERROR: OPENAI API KEY MISSING');
+        respond(500, ['error' => 'OpenAI API key missing']);
+    }
+
+    if ($webhookSecret === '') {
+        logWebhook('ERROR: WEBHOOK SECRET MISSING');
+        respond(500, ['error' => 'Webhook secret missing']);
+    }
+
+    // --------------------------------------------------
+    // 4. Webhook Signatur überprüfen
+    // --------------------------------------------------
+
+    if (
+        $webhookId === '' ||
+        $webhookTimestamp === '' ||
+        $webhookSignature === ''
+    ) {
+        logWebhook('ERROR: SIGNATURE HEADERS MISSING');
+        respond(401, ['error' => 'Missing signature headers']);
+    }
+
+    // Zeitabweichung auf maximal 5 Minuten begrenzen
+    if (!is_numeric($webhookTimestamp)) {
+        logWebhook('ERROR: INVALID TIMESTAMP');
+        respond(401, ['error' => 'Invalid timestamp']);
+    }
+
+    if (abs(time() - (int)$webhookTimestamp) > 300) {
+        logWebhook('ERROR: TIMESTAMP EXPIRED');
+        respond(401, ['error' => 'Timestamp expired']);
+    }
+
+    // OpenAI Secret: whsec_ + Base64-Schlüssel
+    $secret = $webhookSecret;
+
+    if (str_starts_with($secret, 'whsec_')) {
+        $secret = substr($secret, 6);
+    }
+
+    $decodedSecret = base64_decode($secret, true);
+
+    if ($decodedSecret === false) {
+        logWebhook('ERROR: INVALID SECRET FORMAT');
+        respond(500, ['error' => 'Invalid webhook secret']);
+    }
+
+    $signedPayload = $webhookId
+        . '.'
+        . $webhookTimestamp
+        . '.'
+        . $rawBody;
+
+    $expectedSignature = base64_encode(
+        hash_hmac('sha256', $signedPayload, $decodedSecret, true)
+    );
+
+    $signatureValid = false;
+
+    // Header kann mehrere Signaturen enthalten
+    foreach (explode(' ', $webhookSignature) as $signaturePart) {
+
+        $parts = explode(',', $signaturePart);
+
+        if (count($parts) !== 2) {
+            continue;
+        }
+
+        if ($parts[0] !== 'v1') {
+            continue;
+        }
+
+        if (hash_equals($expectedSignature, $parts[1])) {
+            $signatureValid = true;
+            break;
+        }
+    }
+
+    logWebhook('SIGNATURE CHECK', [
+        'valid' => $signatureValid
+    ]);
+
+    if (!$signatureValid) {
+        logWebhook('ERROR: SIGNATURE INVALID');
+        respond(401, ['error' => 'Invalid webhook signature']);
+    }
+
+    // --------------------------------------------------
+    // 5. Event überprüfen
+    // --------------------------------------------------
+
+    $eventType = $event['type'] ?? '';
+
+    logWebhook('EVENT TYPE', [
+        'type' => $eventType
+    ]);
+
+    if ($eventType !== 'live.transport.incoming') {
+
+        logWebhook('EVENT IGNORED', [
+            'type' => $eventType
+        ]);
+
+        respond(200, [
+            'success' => true,
+            'message' => 'Event ignored'
+        ]);
+    }
+
+    $data = $event['data'] ?? [];
+
+    if (($data['type'] ?? '') !== 'sip') {
+
+        logWebhook('EVENT IS NOT SIP');
+
+        respond(200, [
+            'success' => true,
+            'message' => 'Not a SIP event'
+        ]);
+    }
+
+    $sessionId = $data['session_id'] ?? '';
+
+    if ($sessionId === '') {
+        logWebhook('ERROR: SESSION ID MISSING');
+        respond(400, ['error' => 'Session ID missing']);
+    }
+
+    logWebhook('SIP SESSION DETECTED', [
+        'session_id' => $sessionId
+    ]);
+
+    // --------------------------------------------------
+    // 6. SIP-Anruf annehmen
+    // --------------------------------------------------
+
+    $payload = [
+        'session' => [
+            'type' => 'live',
+            'model' => 'gpt-live-1',
+            'instructions' =>
+            'Du bist ein freundlicher Telefonassistent. '
+                . 'Begrüße den Anrufer kurz und frage, '
+                . 'wie du helfen kannst.',
+            'audio' => [
+                'output' => [
+                    'voice' => 'marin'
+                ]
+            ],
+            'delegation' => [
+                'type' => 'client'
+            ]
+        ]
+    ];
+
+    $apiUrl = 'https://api.openai.com/v1/live/sessions/'
+        . rawurlencode($sessionId)
+        . '/accept';
+
+    logWebhook('SENDING ACCEPT REQUEST');
+
+    $ch = curl_init($apiUrl);
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . $apiKey,
+            'Content-Type: application/json'
+        ],
+        CURLOPT_POSTFIELDS => json_encode($payload),
+        CURLOPT_TIMEOUT => 20
+    ]);
+
+    $response = curl_exec($ch);
+
+    $curlError = curl_error($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+    curl_close($ch);
+
+    // --------------------------------------------------
+    // 7. OpenAI Antwort protokollieren
+    // --------------------------------------------------
+
+    logWebhook('OPENAI ACCEPT RESPONSE', [
+        'http_code' => $httpCode,
+        'curl_error' => $curlError,
+        'response' => $response
+    ]);
+
+    if ($response === false || $curlError !== '') {
+
+        logWebhook('ERROR: CURL FAILED');
+
+        respond(500, [
+            'error' => 'OpenAI connection failed'
+        ]);
+    }
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+
+        logWebhook('ERROR: OPENAI ACCEPT FAILED');
+
+        respond(500, [
+            'error' => 'OpenAI failed to accept call',
+            'http_code' => $httpCode
+        ]);
+    }
+
+    logWebhook('SIP CALL ACCEPTED SUCCESSFULLY');
+
+    respond(200, [
+        'success' => true,
+        'message' => 'SIP call accepted'
+    ]);
 } catch (Throwable $e) {
-    sipWebhookLog('ENVLOADER FAILED', [
+
+    logWebhook('PHP EXCEPTION', [
         'message' => $e->getMessage(),
         'file' => $e->getFile(),
         'line' => $e->getLine()
     ]);
 
-    http_response_code(500);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Environment loading failed'
+    respond(500, [
+        'error' => 'Internal webhook error'
     ]);
-
-    exit;
 }
-
-sipWebhookLog('ENVLOADER LOADED');
-
-$openAiApiKey = $_ENV['API_KEY_OPENAI'] ?? '';
-$webhookSecret = $_ENV['OPENAI_WEBHOOK_SECRET'] ?? '';
-
-if (!$openAiApiKey || !$webhookSecret) {
-    sipWebhookLog('CONFIGURATION MISSING', [
-        'api_key_present' => !empty($openAiApiKey),
-        'webhook_secret_present' => !empty($webhookSecret)
-    ]);
-
-    http_response_code(500);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Server configuration missing'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('CONFIGURATION CHECK OK');
-
-// ============================================
-// RAW REQUEST
-// ============================================
-
-sipWebhookLog('READING REQUEST BODY');
-
-$rawBody = file_get_contents('php://input');
-
-if ($rawBody === false || $rawBody === '') {
-    sipWebhookLog('EMPTY REQUEST BODY');
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Empty request body'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('REQUEST BODY RECEIVED', [
-    'length' => strlen($rawBody)
-]);
-
-// ============================================
-// HEADERS
-// ============================================
-
-sipWebhookLog('READING HEADERS');
-
-$headers = function_exists('getallheaders')
-    ? getallheaders()
-    : [];
-
-$normalizedHeaders = [];
-
-foreach ($headers as $key => $value) {
-    $normalizedHeaders[strtolower($key)] = $value;
-}
-
-$webhookId = $normalizedHeaders['webhook-id'] ?? '';
-$webhookTimestamp = $normalizedHeaders['webhook-timestamp'] ?? '';
-$webhookSignature = $normalizedHeaders['webhook-signature'] ?? '';
-
-sipWebhookLog('WEBHOOK HEADERS CHECK', [
-    'webhook_id_present' => !empty($webhookId),
-    'timestamp_present' => !empty($webhookTimestamp),
-    'signature_present' => !empty($webhookSignature)
-]);
-
-if (!$webhookId || !$webhookTimestamp || !$webhookSignature) {
-    sipWebhookLog('REQUIRED WEBHOOK HEADERS MISSING');
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Missing headers'
-    ]);
-
-    exit;
-}
-
-// ============================================
-// SIGNATURE VERIFICATION
-// ============================================
-
-sipWebhookLog('STARTING SIGNATURE VERIFICATION');
-
-// Timestamp check (5 minutes)
-
-if (!ctype_digit((string)$webhookTimestamp)) {
-    sipWebhookLog('INVALID WEBHOOK TIMESTAMP FORMAT');
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Invalid timestamp'
-    ]);
-
-    exit;
-}
-
-if (abs(time() - (int)$webhookTimestamp) > 300) {
-    sipWebhookLog('WEBHOOK TIMESTAMP EXPIRED');
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Expired webhook'
-    ]);
-
-    exit;
-}
-
-// Remove whsec_ prefix
-
-$secret = $webhookSecret;
-
-if (str_starts_with($secret, 'whsec_')) {
-    $secret = substr($secret, 6);
-}
-
-$decodedSecret = base64_decode($secret, true);
-
-if ($decodedSecret === false) {
-    sipWebhookLog('WEBHOOK SECRET BASE64 DECODING FAILED');
-
-    http_response_code(500);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Invalid webhook secret'
-    ]);
-
-    exit;
-}
-
-// Signed content:
-// webhook-id.webhook-timestamp.raw-body
-
-$signedContent = $webhookId . '.' . $webhookTimestamp . '.' . $rawBody;
-
-$expectedSignature = base64_encode(
-    hash_hmac('sha256', $signedContent, $decodedSecret, true)
-);
-
-$signatureValid = false;
-
-foreach (explode(' ', $webhookSignature) as $signatureEntry) {
-
-    if (strpos($signatureEntry, 'v1,') !== 0) {
-        continue;
-    }
-
-    $providedSignature = substr($signatureEntry, 3);
-
-    if (hash_equals($expectedSignature, $providedSignature)) {
-        $signatureValid = true;
-        break;
-    }
-}
-
-sipWebhookLog('SIGNATURE VERIFICATION RESULT', [
-    'valid' => $signatureValid
-]);
-
-if (!$signatureValid) {
-    sipWebhookLog('SIGNATURE VERIFICATION FAILED');
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Invalid signature'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('SIGNATURE VERIFIED');
-
-// ============================================
-// PARSE EVENT
-// ============================================
-
-sipWebhookLog('PARSING EVENT JSON');
-
-$event = json_decode($rawBody, true);
-
-if (!is_array($event)) {
-    sipWebhookLog('JSON PARSING FAILED', [
-        'json_error' => json_last_error_msg()
-    ]);
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Invalid JSON'
-    ]);
-
-    exit;
-}
-
-$eventType = $event['type'] ?? 'unknown';
-
-sipWebhookLog('EVENT RECEIVED', [
-    'event_type' => $eventType
-]);
-
-// ============================================
-// EVENT CHECK
-// ============================================
-
-if ($eventType !== 'live.transport.incoming') {
-
-    sipWebhookLog('EVENT IGNORED', [
-        'event_type' => $eventType
-    ]);
-
-    http_response_code(200);
-
-    echo json_encode([
-        'success' => true,
-        'message' => 'Event ignored'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('INCOMING LIVE TRANSPORT EVENT DETECTED');
-
-if (($event['data']['type'] ?? '') !== 'sip') {
-
-    sipWebhookLog('NON SIP EVENT RECEIVED', [
-        'data_type' => $event['data']['type'] ?? 'unknown'
-    ]);
-
-    http_response_code(200);
-
-    echo json_encode([
-        'success' => true,
-        'message' => 'Non SIP event ignored'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('SIP EVENT DETECTED');
-
-// ============================================
-// SESSION ID
-// ============================================
-
-$sessionId = $event['data']['session_id'] ?? '';
-
-if (!$sessionId) {
-
-    sipWebhookLog('SESSION ID MISSING');
-
-    http_response_code(400);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Missing session ID'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('SESSION ID RECEIVED', [
-    'session_id' => $sessionId
-]);
-
-// ============================================
-// ACCEPT LIVE SIP CALL
-// ============================================
-
-sipWebhookLog('PREPARING OPENAI ACCEPT REQUEST');
-
-$acceptUrl = 'https://api.openai.com/v1/live/sessions/'
-    . rawurlencode($sessionId)
-    . '/accept';
-
-$sessionConfiguration = [
-    'session' => [
-        'type' => 'live',
-        'model' => 'gpt-live-1',
-        'instructions' =>
-            'Du bist die freundliche telefonische Testassistenz von GiulianaCare. '
-            . 'Du sprichst ausschließlich Deutsch. '
-            . 'Begrüße den Anrufer kurz und sage: '
-            . 'Hallo, hier ist die GiulianaCare Testassistenz. '
-            . 'Die Sprachverbindung funktioniert. Wie kann ich dir helfen? '
-            . 'Antworte kurz, freundlich und natürlich. '
-            . 'Dies ist ein reiner Verbindungstest. '
-            . 'Du führst keine medizinischen Aufgaben aus und löst keine Notfallprozesse aus.',
-        'audio' => [
-            'output' => [
-                'voice' => 'marin'
-            ]
-        ],
-        'delegation' => [
-            'type' => 'client'
-        ]
-    ]
-];
-
-sipWebhookLog('INITIALIZING CURL');
-
-$ch = curl_init($acceptUrl);
-
-if ($ch === false) {
-
-    sipWebhookLog('CURL INITIALIZATION FAILED');
-
-    http_response_code(500);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'CURL initialization failed'
-    ]);
-
-    exit;
-}
-
-curl_setopt_array($ch, [
-    CURLOPT_POST => true,
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_HTTPHEADER => [
-        'Authorization: Bearer ' . $openAiApiKey,
-        'Content-Type: application/json'
-    ],
-    CURLOPT_POSTFIELDS => json_encode(
-        $sessionConfiguration,
-        JSON_UNESCAPED_UNICODE
-    ),
-    CURLOPT_TIMEOUT => 15
-]);
-
-sipWebhookLog('SENDING ACCEPT REQUEST TO OPENAI');
-
-// ============================================
-// OPENAI RESPONSE
-// ============================================
-
-$response = curl_exec($ch);
-$httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-$curlError = curl_error($ch);
-
-curl_close($ch);
-
-sipWebhookLog('OPENAI RESPONSE RECEIVED', [
-    'http_code' => $httpCode,
-    'curl_error' => $curlError,
-    'response_length' => is_string($response)
-        ? strlen($response)
-        : 0
-]);
-
-// ============================================
-// ERROR HANDLING
-// ============================================
-
-if ($response === false || $httpCode < 200 || $httpCode >= 300) {
-
-    sipWebhookLog('OPENAI ACCEPT REQUEST FAILED', [
-        'http_code' => $httpCode,
-        'curl_error' => $curlError,
-        'response' => is_string($response)
-            ? substr($response, 0, 2000)
-            : null
-    ]);
-
-    http_response_code(500);
-
-    echo json_encode([
-        'success' => false,
-        'message' => 'Call acceptance failed'
-    ]);
-
-    exit;
-}
-
-sipWebhookLog('OPENAI ACCEPT REQUEST SUCCESS');
-
-// ============================================
-// SUCCESS
-// ============================================
-
-http_response_code(200);
-
-echo json_encode([
-    'success' => true,
-    'message' => 'SIP session accepted'
-]);
-
-sipWebhookLog('WEBHOOK SCRIPT COMPLETED');
-
-exit;
-
-*/
