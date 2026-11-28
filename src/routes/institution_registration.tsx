@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { ApiResponse } from "../types/api";
 import "./styles/main.scss";
 //BASE URL
@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAngleRight } from "@fortawesome/free-solid-svg-icons";
 
 function InstitutionRegistration() {
+  const navigate = useNavigate();
   const [message, setMessage] = useState("");
   const location = useLocation();
 
@@ -64,10 +65,13 @@ function InstitutionRegistration() {
       const result: ApiResponse = await response.json();
 
       if (result.success) {
-        if (result.token) {
-          localStorage.setItem("token", result.token);
-        }
-        setMessage(result.message || "Einrichtung erfolgreich registriert!");
+        navigate("/login", {
+          state: {
+            message:
+              result.message ||
+              "Einrichtung erfolgreich registriert. Bitte jetzt einloggen.",
+          },
+        });
       } else {
         setMessage(result.message || "Registrierung fehlgeschlagen.");
       }
