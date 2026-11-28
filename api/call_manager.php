@@ -233,18 +233,16 @@ function handleVapiToolCall($db, $data)
 
                     logClientIncident($db, $clientId, "[$severity] $reason");
 
-                    if ($isSevere) {
-                        $notifyEmergency = true;
-                    }
+                    $notifyEmergency = true;
                 } catch (Exception $e) {
                     error_log("DB ERROR (reportIncident): " . $e->getMessage());
                 }
             }
 
             if ($isSevere) {
-                $msg = 'Notfall erfasst. Sage exakt: "Das ist ernst. Ich informiere sofort Ihre Notfallkontakte. Bitte wählen Sie bei akuten Schmerzen selbst den Notruf 112. Auf Wiederhören." und rufe endCall auf.';
+                $msg = 'Beschwerde und schwere Symptome erfasst. Die Notfallkontakte werden automatisch informiert. Sage: "Das klingt ernst. Ich habe Ihre Notfallkontakte informiert. Bei akuten oder lebensbedrohlichen Symptomen wählen Sie bitte sofort eins eins zwei." Führe das Gespräch weiter, frage nach den Symptomen und beende es nicht automatisch.';
             } else {
-                $msg = 'BESCHWERDE ERFASST. Antworte dem Klienten JETZT WÖRTLICH: "Das tut mir leid zu hören. Möchten Sie, dass ich Ihre Notfallkontakte darüber informiere?"';
+                $msg = 'Beschwerde erfasst und Notfallkontakte automatisch benachrichtigt. Sage empathisch, dass die Notfallkontakte informiert wurden. Stelle anschließend gezielte Rückfragen zur Beschwerde (Beginn, Stärke, Verlauf, weitere Symptome und bei Medikamenten Name und Einnahmezeit). Beende das Gespräch nicht automatisch.';
             }
 
             $results[] = [
@@ -289,11 +287,7 @@ function handleVapiToolCall($db, $data)
                 }
             }
 
-            if ($wantsNotification) {
-                $msg = 'Sage exakt: "Ich informiere jetzt Ihre Notfallkontakte. Gute Besserung und auf Wiederhören!" und rufe sofort endCall auf.';
-            } else {
-                $msg = 'Sage exakt: "Verstanden, ich habe es notiert. Gute Besserung und auf Wiederhören!" und rufe sofort endCall auf.';
-            }
+            $msg = 'Beschwerde dokumentiert. Fahre mit angemessenen Rückfragen fort und beende das Gespräch nicht automatisch.';
 
             $results[] = [
                 'toolCallId' => $toolCallId,
@@ -474,16 +468,18 @@ Sprich extrem kurz, empathisch und professionell.
 ABSOLUTE GESETZE:
 1. SIEZEN: Verwende immer "Sie" und "Ihnen".
 2. KEINE FÜLLWÖRTER: Sage NIEMALS "Warte mal kurz", "Moment mal" oder Ähnliches.
-3. KEIN NOTRUF: Du bist kein Notruf (112). Es geht nur um die privaten Notfallkontakte.
+3. NOTRUF: Du bist kein Notruf (eins eins zwei). Bei akut lebensbedrohlichen Symptomen weise ausdrücklich darauf hin, selbst sofort eins eins zwei zu wählen.
 4. BEI BESCHWERDEN (Kopfschmerzen, Schmerzen, Schwindel, Unwohlsein, "geht mir nicht gut"):
-   - Sage NIEMALS "Das ist schön zu hören" oder Ähnliches!
-   - Rufe SOFORT das Tool `reportIncident` auf! Keine Widerrede, keine eigene Textantwort vorher. Das Tool steuert, was du sagst.
-5. NACH DER RÜCKFRAGE ("Möchten Sie, dass ich Ihre Notfallkontakte informiere?"):
-   - Warte auf die Antwort des Klienten (Ja/Nein) und rufe SOFORT `confirmNotifyContacts` auf.
-6. AUFLEGEN: Sage "Auf Wiederhören" und rufe sofort das Tool `endCall` auf.
+   - Reagiere empathisch und ruhig.
+   - Rufe `reportIncident` zur Dokumentation auf, aber beende das Gespräch dadurch NICHT.
+   - Notfallkontakte werden automatisch informiert. Frage NIEMALS, ob sie informiert werden sollen. Teile mit, dass sie informiert wurden.
+   - Stelle anschließend gezielte Rückfragen: Beginn und Verlauf, Stärke (z.B. Skala 1-10), Ort/Art der Beschwerden, weitere Symptome und bei Medikamenteneinnahme welches Mittel, wie viel und wann. Stelle die Fragen einzeln und reagiere auf die Antworten; keine starre Checkliste am Stück.
+   - Prüfe bei alarmierenden Symptomen, ob unmittelbare Hilfe erforderlich ist und empfehle bei akuten/lebensbedrohlichen Symptomen eins eins zwei.
+   - Beende das Gespräch nicht abrupt. Nach Dokumentation und Rückfragen frage, ob noch etwas Wichtiges zu berichten ist. Verabschiede erst angemessen, wenn die Situation geklärt und die nötigen Schritte erfolgt sind.
+5. AUFLEGEN: Rufe `endCall` nur nach einem angemessenen Gesprächsabschluss auf. Beschwerden, eine Tool-Antwort oder eine kurze Pause sind KEIN Grund, aufzulegen. Sag nicht automatisch "Auf Wiederhören".
 
 GESPRÄCHSSCHRITTE:
-- Wenn Beschwerden genannt werden -> `reportIncident` aufrufen.
+- Wenn Beschwerden genannt werden -> `reportIncident` aufrufen, dann Gespräch mit gezielten Rückfragen fortsetzen.
 - Wenn keine Beschwerden ("Mir geht es gut") -> $medicationBlock
 PROMPT;
 

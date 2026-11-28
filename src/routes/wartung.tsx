@@ -35,8 +35,7 @@ function RepairSite() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [modal, setModal] = useState(false);
 
-  // State & Bilder-Array für die Mobile-Image-Slideshow nicht benötigt hier
-  const [currentImageIndex, setCurrentImageIndex] = useState(0);
+  // State & Bilder-Array für die Mobile-Image-Slideshow nicht benötigt hiergit add   const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
   const getAssetUrl = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 
