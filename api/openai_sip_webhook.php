@@ -1,5 +1,30 @@
 
 <?php
+
+
+
+ini_set('display_errors', '0');
+error_reporting(E_ALL);
+
+header('Content-Type: application/json; charset=utf-8');
+
+$logFile = __DIR__ . '/webhook_test.log';
+
+$result = error_log(
+    date('Y-m-d H:i:s') . " WEBHOOK TEST START\n",
+    3,
+    $logFile
+);
+
+echo json_encode([
+    'success' => $result,
+    'message' => 'Webhook PHP test',
+    'log_file' => basename($logFile)
+]);
+
+exit;
+
+/*
 declare(strict_types=1);
 
 // ============================================
@@ -519,3 +544,5 @@ echo json_encode([
 sipWebhookLog('WEBHOOK SCRIPT COMPLETED');
 
 exit;
+
+*/
