@@ -7,6 +7,7 @@ import InstitutionRegistration from "./routes/institution_registration";
 import Login from "./routes/login";
 import { ProtectedRoute } from "./routes/protectedRoutes";
 import Dashboard from "./routes/dashboard";
+import InstitutionDashboard from "./routes/institution_dashboard";
 import Settings from "./routes/settings";
 import Request from "./routes/request";
 import TermsAndConditions from "./routes/termsAndConditions";
@@ -132,6 +133,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/institution_dashboard"
+            element={
+              <ProtectedRoute>
+                <InstitutionDashboard />
               </ProtectedRoute>
             }
           />
