@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link } from "react-router-dom";
 import { useNavigate, useLocation } from "react-router-dom";
 import type { ApiResponse } from "../types/api";
 import "./styles/main.scss";
@@ -8,6 +9,8 @@ import Navbar from "./components/navbar";
 import Footer from "./components/footer";
 import "./styles/registration.scss";
 import { price1, price2, price3, corpName } from "../assets/constants";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faAngleRight } from "@fortawesome/free-solid-svg-icons";
 
 function Registration() {
   const navigate = useNavigate();
@@ -200,6 +203,11 @@ function Registration() {
             Jetzt Registrieren
           </button>
         </form>
+        <Link to={"/institution_registration"}>
+          <button className="institution-button">
+            Als Einrichtung registrieren <FontAwesomeIcon icon={faAngleRight} />
+          </button>
+        </Link>
       </div>
 
       <Footer />

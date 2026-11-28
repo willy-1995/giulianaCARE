@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import Landingpage from "./routes/landingpage";
 import TeleCare from "./routes/telecare";
 import Registration from "./routes/registration";
+import InstitutionRegistration from "./routes/institution_registration";
 import Login from "./routes/login";
 import { ProtectedRoute } from "./routes/protectedRoutes";
 import Dashboard from "./routes/dashboard";
@@ -55,6 +56,10 @@ function App() {
           <Route path="/main" element={<Landingpage />} />
           <Route path="/telecare" element={<TeleCare />} />
           <Route path="/registration" element={<Registration />} />
+          <Route
+            path="/institution_registration"
+            element={<InstitutionRegistration />}
+          />
           <Route path="/login" element={<Login />} />
           <Route path="/resetPassword" element={<ResetPassword />} />
           <Route path="/request" element={<Request />} />
