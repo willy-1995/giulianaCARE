@@ -240,54 +240,10 @@ function handleVapiToolCall($db, $data)
             }
 
             if ($isSevere) {
-                $msg = 'Beschwerde und schwere Symptome erfasst. Die Notfallkontakte werden automatisch informiert. Sage: "Das klingt ernst. Ich habe Ihre Notfallkontakte informiert. Bei akuten oder lebensbedrohlichen Symptomen wählen Sie bitte sofort eins eins zwei." Führe das Gespräch weiter, frage nach den Symptomen und beende es nicht automatisch.';
+                $msg = 'Beschwerde und schwere Symptome erfasst; Notfallkontakte werden automatisch benachrichtigt. Sage verbindlich: "Das klingt ernst. Ich kontaktiere Ihre Notfallkontakte. Bei akuten oder lebensbedrohlichen Symptomen wählen Sie bitte sofort eins eins zwei." Frage nicht, ob Kontakte benachrichtigt werden sollen. Verzögere bei akuten Gefahrzeichen keine Notfallmaßnahmen. Führe danach das Gespräch angemessen weiter und stelle die Pflichtfragen zu Medikamenten und Trinkmenge.';
             } else {
-                $msg = 'Beschwerde erfasst und Notfallkontakte automatisch benachrichtigt. Sage empathisch, dass die Notfallkontakte informiert wurden. Stelle anschließend gezielte Rückfragen zur Beschwerde (Beginn, Stärke, Verlauf, weitere Symptome und bei Medikamenten Name und Einnahmezeit). Beende das Gespräch nicht automatisch.';
+                $msg = 'Beschwerde erfasst; Notfallkontakte werden automatisch benachrichtigt. Sage verbindlich: "Ich kontaktiere Ihre Notfallkontakte." Frage niemals, ob sie benachrichtigt werden sollen. Stelle kurze gezielte Rückfragen zu Beginn, Verlauf, Stärke und weiteren Symptomen, sofern dies die Hilfe nicht verzögert. Die Medikamentenabfrage und Trinkfrage bleiben Pflicht und dürfen nicht übersprungen werden.';
             }
-
-            $results[] = [
-                'toolCallId' => $toolCallId,
-                'result' => $msg
-            ];
-        }
-
-        // --------------------------------------------------
-        // 2. ANTWORT AUF DIE NOTFALLKONTAKT-FRAGE
-        // --------------------------------------------------
-        if ($functionName === 'confirmNotifyContacts') {
-            $wantsNotification = !empty($args['notify']);
-            $reason = trim((string)($args['reason'] ?? 'Beschwerden'));
-
-            if ($clientId > 0) {
-                try {
-                    $infoText = $wantsNotification
-                        ? "Beschwerde: $reason | Notfallkontakte auf Wunsch informiert."
-                        : "Beschwerde: $reason | Keine Benachrichtigung gewünscht.";
-
-                    $stmt = $db->prepare("
-                        UPDATE call_status
-                        SET status = 'incident_reported',
-                            summary = ?
-                        WHERE client_id = ?
-                          AND call_type = ?
-                        ORDER BY id DESC
-                        LIMIT 1
-                    ");
-                    $stmt->execute([
-                        $infoText,
-                        $clientId,
-                        $callType
-                    ]);
-
-                    if ($wantsNotification) {
-                        $notifyEmergency = true;
-                    }
-                } catch (Exception $e) {
-                    error_log("DB ERROR (confirmNotifyContacts): " . $e->getMessage());
-                }
-            }
-
-            $msg = 'Beschwerde dokumentiert. Fahre mit angemessenen Rückfragen fort und beende das Gespräch nicht automatisch.';
 
             $results[] = [
                 'toolCallId' => $toolCallId,
@@ -306,49 +262,64 @@ function handleVapiToolCall($db, $data)
                     UPDATE call_status
                     SET medication_checked = 1,
                         medication_response = ?,
-                        status = 'completed',
-                        summary = ?
+                        summary = CONCAT(COALESCE(summary, ''), ' | Medikamentenabfrage: ', ?)
                     WHERE client_id = ?
                       AND call_type = ?
                     ORDER BY id DESC
                     LIMIT 1
                 ");
-                $stmt->execute([
-                    $answer,
-                    "Medikation abgefragt ($answer).",
-                    $clientId,
-                    $callType
-                ]);
+                $stmt->execute([$answer, $answer, $clientId, $callType]);
             }
 
             $results[] = [
                 'toolCallId' => $toolCallId,
-                'result' => 'Gespeichert. Sage exakt: "Vielen Dank, ich wünsche Ihnen noch einen schönen Tag. Auf Wiederhören!" und rufe sofort endCall auf.'
+                'result' => 'Medikamentenabfrage dokumentiert. Der Anruf darf noch NICHT beendet werden und der Status darf noch NICHT auf completed gesetzt werden. Frage jetzt zwingend: "Haben Sie heute schon ausreichend getrunken?" Erfasse die Antwort und rufe danach confirmHydration auf.'
             ];
         }
 
         // --------------------------------------------------
         // 4. WOHLBEFINDEN & ABSCHLUSS
         // --------------------------------------------------
-        if ($functionName === 'confirmWellbeing') {
+        if ($functionName === 'confirmHydration') {
+            $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
+            $medicationGatePassed = false;
             if ($clientId > 0) {
                 $upd = $db->prepare("
                     UPDATE call_status
                     SET status = 'completed',
-                        summary = 'Wohlbefinden bestätigt.'
+                        summary = CONCAT(COALESCE(summary, ''), ' | Trinkfrage: ', ?)
                     WHERE client_id = ?
                       AND call_type = ?
+                      AND medication_checked = 1
                     ORDER BY id DESC
                     LIMIT 1
                 ");
-                $upd->execute([$clientId, $callType]);
+                $upd->execute([$answer, $clientId, $callType]);
+                $medicationGatePassed = ($upd->rowCount() === 1);
+            }
+            $closingInstruction = 'Trinkfrage dokumentiert. Der reguläre Pflichtablauf ist abgeschlossen. Beende das Gespräch erst jetzt mit einem fallbezogenen, kurzen Abschluss. Verwende ausdrücklich die Worte "Auf Wiederhören", niemals "Auf Wiedersehen". Danach endCall.';
+            if ($medicationGatePassed && $clientId > 0) {
+                $checkSummary = $db->prepare("SELECT summary FROM call_status WHERE client_id = ? AND call_type = ? ORDER BY id DESC LIMIT 1");
+                $checkSummary->execute([$clientId, $callType]);
+                $latestSummary = (string)$checkSummary->fetchColumn();
+                if (stripos($latestSummary, 'Schwerer Vorfall') !== false) {
+                    $closingInstruction = 'Trinkfrage dokumentiert. Wenn keine akute Notfallmaßnahme mehr aussteht, schließe empathisch und fallbezogen ab, etwa: "Ich hoffe, dass Ihnen schnell geholfen wird. Bitte zögern Sie nicht, bei akuter Gefahr eins eins zwei zu wählen. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                } elseif (stripos($latestSummary, 'Beschwerde') !== false) {
+                    $closingInstruction = 'Trinkfrage dokumentiert. Schließe empathisch und fallbezogen ab, etwa: "Ich hoffe, dass es Ihnen schnell besser geht. Ihre Notfallkontakte werden informiert. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                } else {
+                    $closingInstruction = 'Trinkfrage dokumentiert. Schließe freundlich ab, etwa: "Vielen Dank für das Gespräch. Ich wünsche Ihnen einen angenehmen Tag. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                }
             }
 
             $results[] = [
                 'toolCallId' => $toolCallId,
-                'result' => 'Gespeichert. Sage exakt: "Vielen Dank, ich wünsche Ihnen noch einen schönen Tag. Auf Wiederhören!" und rufe sofort endCall auf.'
+                'result' => $medicationGatePassed
+                    ? $closingInstruction
+                    : 'Die Medikamentenabfrage ist noch nicht serverseitig dokumentiert. Stelle zuerst zwingend die Medikamentenfrage und rufe confirmMedication auf. Beende den Anruf nicht.'
             ];
         }
+
+
     }
 
     // Antwort sofort an Vapi senden
@@ -458,29 +429,35 @@ function executeCall(
 
     $hasMedication = !empty($currentMedication);
     $medicationBlock = $hasMedication
-        ? "MEDIKATION:\nHinterlegt: \"$currentMedication\". Frage danach nach dem Wohlbefinden und rufe confirmMedication auf."
-        : "MEDIKATION:\nKeine. Wenn alles gut ist, rufe confirmWellbeing auf.";
+        ? "MEDIKATION: In der Datenbank hinterlegt: '$currentMedication'. Frage verpflichtend, ob diese Medikamente heute genommen wurden, gegebenenfalls nach Menge und Zeitpunkt. Die Medikamentenabfrage muss auch bei Beschwerden durchgeführt und durch confirmMedication dokumentiert werden."
+        : "MEDIKATION: Keine Medikation hinterlegt. Frage trotzdem verpflichtend, ob heute Medikamente eingenommen wurden (wenn ja: welche, wie viel und wann; wenn nein, ebenfalls dokumentieren). Rufe confirmMedication auf.";
+
+    $hour = (int)date('G');
+    if ($hour >= 18 && $hour < 24) {
+        $greeting = 'Guten Abend';
+    } elseif ($hour >= 5 && $hour < 12) {
+        $greeting = 'Guten Morgen';
+    } else {
+        $greeting = 'Guten Tag';
+    }
 
     $systemPrompt = <<<PROMPT
-Du bist die telefonische Assistenz der Seniorenbetreuung von Dschuliana Kär.
-Sprich extrem kurz, empathisch und professionell.
+Du bist die telefonische Assistenz der Seniorenbetreuung von Dschuliana Kär. Sprich kurz, empathisch und professionell.
 
-ABSOLUTE GESETZE:
-1. SIEZEN: Verwende immer "Sie" und "Ihnen".
-2. KEINE FÜLLWÖRTER: Sage NIEMALS "Warte mal kurz", "Moment mal" oder Ähnliches.
-3. NOTRUF: Du bist kein Notruf (eins eins zwei). Bei akut lebensbedrohlichen Symptomen weise ausdrücklich darauf hin, selbst sofort eins eins zwei zu wählen.
-4. BEI BESCHWERDEN (Kopfschmerzen, Schmerzen, Schwindel, Unwohlsein, "geht mir nicht gut"):
-   - Reagiere empathisch und ruhig.
-   - Rufe `reportIncident` zur Dokumentation auf, aber beende das Gespräch dadurch NICHT.
-   - Notfallkontakte werden automatisch informiert. Frage NIEMALS, ob sie informiert werden sollen. Teile mit, dass sie informiert wurden.
-   - Stelle anschließend gezielte Rückfragen: Beginn und Verlauf, Stärke (z.B. Skala 1-10), Ort/Art der Beschwerden, weitere Symptome und bei Medikamenteneinnahme welches Mittel, wie viel und wann. Stelle die Fragen einzeln und reagiere auf die Antworten; keine starre Checkliste am Stück.
-   - Prüfe bei alarmierenden Symptomen, ob unmittelbare Hilfe erforderlich ist und empfehle bei akuten/lebensbedrohlichen Symptomen eins eins zwei.
-   - Beende das Gespräch nicht abrupt. Nach Dokumentation und Rückfragen frage, ob noch etwas Wichtiges zu berichten ist. Verabschiede erst angemessen, wenn die Situation geklärt und die nötigen Schritte erfolgt sind.
-5. AUFLEGEN: Rufe `endCall` nur nach einem angemessenen Gesprächsabschluss auf. Beschwerden, eine Tool-Antwort oder eine kurze Pause sind KEIN Grund, aufzulegen. Sag nicht automatisch "Auf Wiederhören".
+VERBINDLICHE REGELN:
+1. Sieze immer.
+2. Keine Füllwörter und keine unnötigen Warteankündigungen.
+3. NOTRUF: Bei akuten oder lebensbedrohlichen Symptomen ausdrücklich empfehlen, sofort eins eins zwei zu wählen. Sage die Nummer als "eins eins zwei".
+4. BESCHWERDEN: Bei jeder Beschwerde sofort reportIncident aufrufen. Sage danach verbindlich "Ich kontaktiere Ihre Notfallkontakte." Frage niemals, ob diese informiert werden sollen. PHP veranlasst die Benachrichtigung. Bei schweren/alarmierenden Symptomen verzögere keine Notfallmaßnahmen.
+5. MEDIKAMENTE: Die Medikamentenabfrage ist bei JEDEM Anruf verpflichtend, unabhängig davon, ob Medikamente hinterlegt sind und unabhängig davon, ob Beschwerden genannt wurden. Sie darf niemals übersprungen werden. Erfasse die Antwort und rufe confirmMedication auf. Bei hinterlegten Medikamenten frage konkret nach der heutigen Einnahme, soweit relevant.
+6. TRINKEN: Bei JEDEM Anruf ist die Frage "Haben Sie heute schon ausreichend getrunken?" verpflichtend. Erfasse die Antwort und rufe confirmHydration auf. Sie darf nicht übersprungen werden.
+7. ABSCHLUSS: endCall erst nach den Pflichtabfragen Medikamenten und Trinken (außer notwendige akute Notfallmaßnahmen). Verwende immer "Auf Wiederhören" und niemals "Auf Wiedersehen". Der Abschluss muss zum Gespräch passen: bei Beschwerden sage beispielsweise "Ich hoffe, dass es Ihnen schnell besser geht. Auf Wiederhören." Bei schweren Beschwerden beispielsweise "Ich hoffe, dass Ihnen schnell geholfen wird. Auf Wiederhören." Bei Wohlbefinden beispielsweise "Vielen Dank für das Gespräch. Ich wünsche Ihnen einen angenehmen Tag. Auf Wiederhören." Danach endCall.
+8. Bei Beschwerden: empathisch reagieren und, soweit angemessen und ohne Hilfe zu verzögern, kurze Fragen zu Beginn, Verlauf, Stärke, Ort und weiteren Symptomen. Nicht die Benachrichtigung der Kontakte zur Wahl stellen.
 
-GESPRÄCHSSCHRITTE:
-- Wenn Beschwerden genannt werden -> `reportIncident` aufrufen, dann Gespräch mit gezielten Rückfragen fortsetzen.
-- Wenn keine Beschwerden ("Mir geht es gut") -> $medicationBlock
+VERBINDLICHER ABLAUF:
+- Beschwerden: reportIncident, mitteilen "Ich kontaktiere Ihre Notfallkontakte.", angemessene kurze Symptom-Rückfragen; danach Medikamentenabfrage, confirmMedication; danach Trinkfrage, confirmHydration; Abschluss.
+- Keine Beschwerden: Wohlbefinden kurz bestätigen; danach Medikamentenabfrage, confirmMedication; danach Trinkfrage, confirmHydration; Abschluss.
+- Tool-Antworten von PHP geben den nächsten Pflichtschritt und den fallbezogenen Abschlusstext vor. Weiche davon nicht ab. Sage als Abschiedsformel immer "Auf Wiederhören"; niemals "Auf Wiedersehen".
 PROMPT;
 
     $silentToolMessages = [
@@ -494,7 +471,7 @@ PROMPT;
 
         'assistantOverrides' => [
             'firstMessage' =>
-            "Guten Tag " . $titlePrefix . $fullName
+            $greeting . ' ' . $titlePrefix . $fullName
                 . ", hier ist die Assistenz von Dschuliana Kär. Ich wollte kurz fragen, ob bei Ihnen alles in Ordnung ist?",
 
             'transcriber' => [
@@ -509,7 +486,7 @@ PROMPT;
             ],
             'responseDelaySeconds' => 0.1,
             'backchannelingEnabled' => false,
-            'endCallPhrases' => ["Auf Wiederhören!", "Auf Wiederhören."],
+            'endCallPhrases' => [],
             'endCallFunctionEnabled' => true,
 
             'model' => [
@@ -555,38 +532,15 @@ PROMPT;
                         'type' => 'function',
                         'messages' => $silentToolMessages,
                         'function' => [
-                            'name' => 'confirmNotifyContacts',
-                            'description' => 'Aufrufen nach der Antwort des Klienten zur Notfallkontakt-Frage.',
-                            'parameters' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'notify' => [
-                                        'type' => 'boolean',
-                                        'description' => 'true bei Ja, false bei Nein.'
-                                    ],
-                                    'reason' => [
-                                        'type' => 'string',
-                                        'description' => 'Die Beschwerde.'
-                                    ]
-                                ],
-                                'required' => ['notify', 'reason']
-                            ]
-                        ],
-                        'async' => false
-                    ],
-                    [
-                        'type' => 'function',
-                        'messages' => $silentToolMessages,
-                        'function' => [
                             'name' => 'confirmMedication',
-                            'description' => 'Dokumentiert die Medikation.',
+                            'description' => 'Pflichttool nach der Medikamentenabfrage bei jedem Anruf. Danach muss die Trinkfrage gestellt werden.',
                             'parameters' => [
                                 'type' => 'object',
                                 'properties' => [
                                     'response' => ['type' => 'string'],
                                     'wellbeing_confirmed' => ['type' => 'boolean']
                                 ],
-                                'required' => ['response', 'wellbeing_confirmed']
+                                'required' => ['response']
                             ]
                         ],
                         'async' => false
@@ -595,11 +549,14 @@ PROMPT;
                         'type' => 'function',
                         'messages' => $silentToolMessages,
                         'function' => [
-                            'name' => 'confirmWellbeing',
-                            'description' => 'Bestätigt das Wohlbefinden ohne Medikation.',
+                            'name' => 'confirmHydration',
+                            'description' => 'Pflichttool nach der Frage, ob heute ausreichend getrunken wurde. Erst danach ist der reguläre Gesprächsabschluss erlaubt.',
                             'parameters' => [
                                 'type' => 'object',
-                                'properties' => new stdClass()
+                                'properties' => [
+                                    'response' => ['type' => 'string', 'description' => 'Antwort zur Trinkmenge bzw. zum heutigen Trinken.']
+                                ],
+                                'required' => ['response']
                             ]
                         ],
                         'async' => false
