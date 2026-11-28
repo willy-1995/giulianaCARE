@@ -52,7 +52,7 @@ function App() {
         <ScrollToTop />
         <Routes>
           {/* Bestehende öffentliche Routen */}
-          {/*<Route path="/" element={<RepairSite />} />*/}
+
           <Route path="/" element={<TeleCare />} />
           <Route path="/main" element={<Landingpage />} />
           <Route path="/telecare" element={<TeleCare />} />
