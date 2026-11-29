@@ -78,23 +78,25 @@ try {
     // LOGIN ERFOLGREICH: Versuche zurücksetzen
     $pdo->prepare("DELETE FROM login_attempts WHERE ip_address = ?")->execute([$ip]);
 
-    // TOKEN ERSTELLEN
-    // Da 'role' nicht mehr existiert, übergeben wir einen Standard-String ("user"),
-    // um den TypeError in createJWT zu vermeiden, da die Funktion 4 Argumente erwartet.
+    // Rolle aus dem User-Datensatz übernehmen (Fallback: "user")
+    $role = !empty($loggedInUser['role']) ? (string)$loggedInUser['role'] : "user";
+
+    // TOKEN ERSTELLEN ($secretKey wird in createJWT aus $_ENV['JWT_SECRET'] gelesen)
     $token = createJWT(
         (int)$loggedInUser['id'],
         $loggedInUser['email'],
-        "user",
-        $jwt_key
+        $role
     );
 
     echo json_encode([
         "success" => true,
         "message" => "Login erfolgreich!",
         "token"   => $token,
+        "role"    => $role,
         "user"    => [
-            "id" => $loggedInUser['id'],
-            "email" => $loggedInUser['email']
+            "id"    => $loggedInUser['id'],
+            "email" => $loggedInUser['email'],
+            "role"  => $role,
         ]
     ]);
 } catch (Exception $e) {

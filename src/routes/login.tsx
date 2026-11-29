@@ -1,7 +1,5 @@
-import React from "react";
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Link } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCircleCheck } from "@fortawesome/free-solid-svg-icons";
 import Navbar from "./components/navbar";
@@ -19,14 +17,23 @@ function Login() {
   const [isloading, setIsLoading] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const navigate = useNavigate();
+  const redirectTimeoutRef = useRef<number | null>(null);
+
   // States für "Passwort vergessen"
   const [showForgot, setShowForgot] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
 
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current !== null) {
+        window.clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
+
   //FUNCTIONS
-  const loginHandler = async (e: any) => {
+  const loginHandler = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    console.log("Klick"); //LOG
     if (isloading) return;
     setIsLoading(true);
 
@@ -38,9 +45,8 @@ function Login() {
       });
 
       const rawData = await response.text();
-      console.log("Serverantwort: ", rawData);
       const profileData = JSON.parse(rawData);
-      console.log("Anfrage gesendet");
+
       if (profileData.success) {
         setMessage(
           <span id="login-check-message">
@@ -50,12 +56,19 @@ function Login() {
         );
 
         //TOKEN
-        localStorage.setItem("token", profileData.token);
-        console.log("Token gespeichert:", localStorage.getItem("token"));
+        if (profileData.token) {
+          localStorage.setItem("token", profileData.token);
+        }
+
+        const role = profileData.role ?? profileData.user?.role;
+        const targetRoute =
+          role === "institution"
+            ? "/institution_dashboard"
+            : "/telecare_dashboard";
 
         //REDIRECT
-        setTimeout(() => {
-          navigate("/telecare_dashboard");
+        redirectTimeoutRef.current = window.setTimeout(() => {
+          navigate(targetRoute);
         }, 3000);
       } else {
         //count attempts
@@ -83,7 +96,6 @@ function Login() {
   };
 
   //Password Reset Handler
-
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -101,59 +113,12 @@ function Login() {
       setMessage(data.message);
     } catch (err) {
       setMessage(
-        "Fehler beim Beim Password-Reset. Bitte versuche es später erneut.",
+        "Fehler beim Password-Reset. Bitte versuche es später erneut.",
       );
     } finally {
       setIsLoading(false);
     }
   };
-
-  /*
-  const handleForgotSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-
-    try {
-      const url = "/api/auth/forgot_password.php?action=request";
-
-      console.log("Frontend-Origin:", window.location.origin);
-      console.log("API-Anfrage:", url);
-
-      const res = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: forgotEmail,
-        }),
-      });
-
-      console.log("HTTP-Status:", res.status);
-      console.log("Antwort-URL:", res.url);
-      console.log(
-        "Access-Control-Allow-Origin:",
-        res.headers.get("Access-Control-Allow-Origin"),
-      );
-
-      const rawData = await res.text();
-
-      console.log("Serverantwort:", rawData);
-
-      const data = JSON.parse(rawData);
-
-      setMessage(data.message);
-    } catch (err) {
-      console.error("Passwort-Reset Fehler:", err);
-
-      setMessage(
-        "Fehler beim Passwort-Reset. Bitte versuche es später erneut.",
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
-  */
 
   //CLOSE PASSWORD RESET MODAL
   const closePasswordReset = () => {
@@ -173,6 +138,7 @@ function Login() {
             placeholder="E-Mail-Adresse"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            required
           />
           <input
             type="password"
@@ -180,6 +146,7 @@ function Login() {
             placeholder="Passwort"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            required
           />
           <button type="submit" disabled={isloading}>
             {isloading
@@ -216,7 +183,9 @@ function Login() {
               <button type="submit" disabled={isloading}>
                 {isloading ? "Sende..." : "Link anfordern"}
               </button>
-              <button onClick={closePasswordReset}>Abbrechen</button>
+              <button type="button" onClick={closePasswordReset}>
+                Abbrechen
+              </button>
             </form>
           </div>
         </div>
