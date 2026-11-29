@@ -203,11 +203,16 @@ function Registration() {
             Jetzt Registrieren
           </button>
         </form>
-        <Link to={"/institution_registration"}>
+        {/**
+        
+<Link to={"/institution_registration"}>
           <button className="institution-button">
             Als Einrichtung registrieren <FontAwesomeIcon icon={faAngleRight} />
           </button>
         </Link>
+
+
+         */}
       </div>
 
       <Footer />
