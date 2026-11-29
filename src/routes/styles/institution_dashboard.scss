@@ -11,3 +11,17 @@
 details {
   margin-bottom: 20px;
 }
+
+summary {
+  list-style: none;
+}
+
+/* Chrome, Safari, Edge */
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Firefox */
+summary::marker {
+  content: "";
+}
