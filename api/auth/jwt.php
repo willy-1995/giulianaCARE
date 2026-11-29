@@ -7,16 +7,16 @@ use Firebase\JWT\Key;
 /**
  * JWT erstellen
  */
-function createJWT(int $userId, string $email, string $username = ""): string
+function createJWT(int $userId, string $email, string $role = "user"): string
 {
     $secretKey = $_ENV['JWT_SECRET'] ?? '';
 
     $payload = [
         "id" => $userId,
         "email" => $email,
-        "username" => $username,
+        "role" => $role,
         "iat" => time(),
-        "exp" => time() + (10 * 365 * 24 * 60 * 60) // 10 Jahre gültig
+        "exp" => time() + (10 * 365 * 24 * 60 * 60)
     ];
 
     return JWT::encode($payload, $secretKey, "HS256");
