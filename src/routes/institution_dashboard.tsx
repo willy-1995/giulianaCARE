@@ -126,6 +126,13 @@ export default function InstitutionDashboard() {
   const [protocols, setProtocols] = useState<Protocol[]>([]);
   // SEARCH PARAMS FÜR BEGRÜSSUNGS-CHECK
   const [searchParams, setSearchParams] = useSearchParams();
+  //DEFAULTCONTACT
+  const [defaultContactModal, setDefaultContactModal] = useState(false);
+  const [defaultContact, setDefaultContact] = useState(initialContactState);
+  const [hasDefaultContact, setHasDefaultContact] = useState(false);
+  const [useDefaultContactForAll, setUseDefaultContactForAll] = useState(false);
+  const [askDefaultContactModal, setAskDefaultContactModal] = useState(false);
+  const [pendingClientId, setPendingClientId] = useState<number | null>(null);
 
   //Price formation for frontend
   // Preisschema mit explizitem Typ definieren
@@ -232,6 +239,30 @@ export default function InstitutionDashboard() {
     getProtocolData();
   }, []);
 
+  //=================================================
+  // STANDARD-NOTFALLKONTAKT AUS LOCAL STORAGE LADEN
+  //=================================================
+  useEffect(() => {
+    const institutionId = localStorage.getItem("myId") || "default";
+    const storageKey = `institution_default_contact_${institutionId}`;
+
+    const savedContact = localStorage.getItem(storageKey);
+    setUseDefaultContactForAll(
+      localStorage.getItem(
+        `institution_default_contact_always_${institutionId}`,
+      ) === "true",
+    );
+
+    if (savedContact) {
+      try {
+        const parsedContact = JSON.parse(savedContact);
+        setDefaultContact(parsedContact);
+        setHasDefaultContact(true);
+      } catch (error) {
+        console.error("Fehler beim Laden des Standardkontakts:", error);
+      }
+    }
+  }, []);
   //==================
   // CALL API OLD (ONLY FRONTEND - TRIGGERS ONLY WHEN DASH OPEN)
   //==================
@@ -339,6 +370,48 @@ export default function InstitutionDashboard() {
   //HANDLE CLIENTS (ADD & UPDATE)
   //======================================
 
+  const applyDefaultContactToClient = async (clientId: number) => {
+    const token = localStorage.getItem("token");
+    const cleanToken = token ? token.replace(/[\r\n]/g, "").trim() : "";
+    try {
+      const response = await fetch(`${API_BASE}/api/contacts_manager.php`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cleanToken}`,
+        },
+        body: JSON.stringify({ ...defaultContact, client_id: clientId }),
+      });
+      const result = await response.json();
+      if (result.success) {
+        setMessage("Standard-Notfallkontakt erfolgreich übernommen!");
+        const updatedContacts = await loadContacts(setLoading);
+        if (updatedContacts && updatedContacts.success)
+          setContacts(updatedContacts.data);
+      } else
+        setMessage(
+          "Person hinzugefügt, aber Standardkontakt konnte nicht übernommen werden.",
+        );
+    } catch (error) {
+      console.error("Fehler beim Übernehmen des Standardkontakts:", error);
+      setMessage(
+        "Person hinzugefügt, aber Standardkontakt konnte nicht übernommen werden.",
+      );
+    }
+    setTimeout(() => setMessage(""), 3000);
+  };
+
+  const handleDefaultContactChoice = async (useContact: boolean) => {
+    const id = pendingClientId;
+    setAskDefaultContactModal(false);
+    setPendingClientId(null);
+    if (useContact && id) await applyDefaultContactToClient(id);
+    else {
+      setMessage("Person hinzugefügt. Kein Standardkontakt übernommen.");
+      setTimeout(() => setMessage(""), 3000);
+    }
+  };
+
   const handleClientSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const token = localStorage.getItem("token");
@@ -386,16 +459,25 @@ export default function InstitutionDashboard() {
         const result = await response.json();
 
         if (result.success) {
-          if (result.clientId) {
-            setSelectedClientId(result.clientId);
-          }
           setClientModal(false);
           setFormDataClients(initialClientState);
-          setMessage("Person erfolgreich hinzugefügt!");
-          setContactModal(true);
           const updatedData = await loadClients(setLoading);
-          if (updatedData && updatedData.success) {
-            setClients(updatedData.data);
+          if (updatedData && updatedData.success) setClients(updatedData.data);
+          const updatedContacts = await loadContacts(setLoading);
+          if (updatedContacts && updatedContacts.success)
+            setContacts(updatedContacts.data);
+          if (result.clientId && hasDefaultContact) {
+            if (useDefaultContactForAll)
+              await applyDefaultContactToClient(result.clientId);
+            else {
+              setPendingClientId(result.clientId);
+              setAskDefaultContactModal(true);
+              setMessage("Person erfolgreich hinzugefügt!");
+            }
+          } else {
+            setMessage("Person erfolgreich hinzugefügt!");
+            if (result.clientId) setSelectedClientId(result.clientId);
+            setContactModal(true);
           }
           setTimeout(() => setMessage(""), 3000);
         } else {
@@ -467,6 +549,46 @@ export default function InstitutionDashboard() {
         console.error("Netzwerkfehler", error);
       }
     }
+  };
+
+  //===================================
+  // STANDARD-NOTFALLKONTAKT SPEICHERN
+  //===================================
+  const handleDefaultContactSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+
+    const institutionId = localStorage.getItem("myId") || "default";
+    const storageKey = `institution_default_contact_${institutionId}`;
+
+    localStorage.setItem(storageKey, JSON.stringify(defaultContact));
+    localStorage.setItem(
+      `institution_default_contact_always_${institutionId}`,
+      String(useDefaultContactForAll),
+    );
+
+    setHasDefaultContact(true);
+    setDefaultContactModal(false);
+    setMessage("Standard-Notfallkontakt erfolgreich gespeichert!");
+
+    setTimeout(() => setMessage(""), 3000);
+  };
+
+  // STANDARD-NOTFALLKONTAKT LÖSCHEN
+  const deleteDefaultContact = () => {
+    const institutionId = localStorage.getItem("myId") || "default";
+    const storageKey = `institution_default_contact_${institutionId}`;
+
+    localStorage.removeItem(storageKey);
+    localStorage.removeItem(
+      `institution_default_contact_always_${institutionId}`,
+    );
+    setUseDefaultContactForAll(false);
+
+    setDefaultContact(initialContactState);
+    setHasDefaultContact(false);
+    setMessage("Standard-Notfallkontakt entfernt.");
+
+    setTimeout(() => setMessage(""), 3000);
   };
 
   // DELETE CLIENT
@@ -617,7 +739,22 @@ export default function InstitutionDashboard() {
 
       {message && <div className="message-div">{message}</div>}
       <div className="dash-section">
-        <button onClick={() => openClientModal()}>Person hinzufügen</button>
+        <div className="institution-action-buttons">
+          <button onClick={() => openClientModal()}>Person hinzufügen</button>
+
+          <button type="button" onClick={() => setDefaultContactModal(true)}>
+            {hasDefaultContact
+              ? "Standard-Notfallkontakt bearbeiten"
+              : "Standard-Notfallkontakt"}
+          </button>
+        </div>
+
+        {hasDefaultContact && (
+          <p className="default-contact-info">
+            <strong>Standard-Notfallkontakt aktiv:</strong>{" "}
+            {defaultContact.firstname} {defaultContact.lastname}
+          </p>
+        )}
         <div className="client-div section-sub-div">
           {loading ? (
             <div className="spinner">Daten werden geladen... </div>
@@ -865,6 +1002,128 @@ export default function InstitutionDashboard() {
       {/*===========================
         MODALS
         ==============================*/}
+      {defaultContactModal && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <form onSubmit={handleDefaultContactSubmit}>
+              <div className="form-div">
+                <h3>Standard-Notfallkontakt der Institution</h3>
+                <p>
+                  Dieser Kontakt kann automatisch oder bei jeder Person einzeln
+                  übernommen werden.
+                </p>
+                <label>
+                  Nachname
+                  <input
+                    type="text"
+                    value={defaultContact.lastname}
+                    onChange={(e) =>
+                      setDefaultContact((prev) => ({
+                        ...prev,
+                        lastname: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Vorname
+                  <input
+                    type="text"
+                    value={defaultContact.firstname}
+                    onChange={(e) =>
+                      setDefaultContact((prev) => ({
+                        ...prev,
+                        firstname: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Telefonnummer
+                  <input
+                    type="tel"
+                    value={defaultContact.tel1}
+                    onChange={(e) =>
+                      setDefaultContact((prev) => ({
+                        ...prev,
+                        tel1: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  E-Mail-Adresse
+                  <input
+                    type="email"
+                    value={defaultContact.email}
+                    onChange={(e) =>
+                      setDefaultContact((prev) => ({
+                        ...prev,
+                        email: e.target.value,
+                      }))
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={useDefaultContactForAll}
+                    onChange={(e) =>
+                      setUseDefaultContactForAll(e.target.checked)
+                    }
+                  />{" "}
+                  Standard-Notfallkontakt automatisch bei allen neuen Personen
+                  verwenden
+                </label>
+              </div>
+              <button type="submit">Standardkontakt speichern</button>
+              <button
+                type="button"
+                onClick={() => setDefaultContactModal(false)}
+              >
+                Abbrechen
+              </button>
+              {hasDefaultContact && (
+                <button type="button" onClick={deleteDefaultContact}>
+                  Standardkontakt löschen
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+      {askDefaultContactModal && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <div className="form-div">
+              <h3>Standard-Notfallkontakt übernehmen?</h3>
+              <p>
+                Soll der Standard-Notfallkontakt bei der neu angelegten Person
+                hinterlegt werden?
+              </p>
+              <strong>
+                {defaultContact.firstname} {defaultContact.lastname}
+              </strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleDefaultContactChoice(true)}
+            >
+              Ja, übernehmen
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDefaultContactChoice(false)}
+            >
+              Nein, nicht übernehmen
+            </button>
+          </div>
+        </div>
+      )}
       {clientModal && (
         <div className="modal-overlay">
           <div className="modal">
