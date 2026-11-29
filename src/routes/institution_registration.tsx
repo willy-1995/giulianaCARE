@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { ApiResponse } from "../types/api";
 import "./styles/main.scss";
@@ -13,6 +13,8 @@ import { faAngleRight } from "@fortawesome/free-solid-svg-icons";
 function InstitutionRegistration() {
   const navigate = useNavigate();
   const [message, setMessage] = useState("");
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const redirectTimeoutRef = useRef<number | null>(null);
   const location = useLocation();
 
   // Übergebene Nachricht aus dem Navigation-State abfangen (falls vorhanden)
@@ -28,6 +30,14 @@ function InstitutionRegistration() {
     password: "",
     agb_accepted: false,
   });
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimeoutRef.current !== null) {
+        window.clearTimeout(redirectTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const handleChange = (
     e: React.ChangeEvent<
@@ -53,6 +63,8 @@ function InstitutionRegistration() {
   // ===== FUNCTIONS =====
   const registHandler = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitted) return;
+
     setMessage("");
 
     try {
@@ -65,13 +77,19 @@ function InstitutionRegistration() {
       const result: ApiResponse = await response.json();
 
       if (result.success) {
-        navigate("/login", {
-          state: {
-            message:
-              result.message ||
-              "Einrichtung erfolgreich registriert. Bitte jetzt einloggen.",
-          },
-        });
+        setIsSubmitted(true);
+        const successText =
+          result.message ||
+          "Einrichtung erfolgreich registriert. Du wirst in 3 Sekunden zum Login weitergeleitet...";
+        setMessage(successText);
+
+        redirectTimeoutRef.current = window.setTimeout(() => {
+          navigate("/login", {
+            state: {
+              message: successText,
+            },
+          });
+        }, 3000);
       } else {
         setMessage(result.message || "Registrierung fehlgeschlagen.");
       }
@@ -84,6 +102,7 @@ function InstitutionRegistration() {
     <div className="body-div registration-div">
       <Navbar />
       <div className="distance-div">
+        {message}
         {deleteMessage && <div className="deleteMessage">{deleteMessage}</div>}
         {message && !deleteMessage && (
           <div className="info-message">{message}</div>
@@ -100,6 +119,7 @@ function InstitutionRegistration() {
             placeholder="Firmenname"
             value={formData.company_name}
             onChange={handleChange}
+            disabled={isSubmitted}
             required
           />
 
@@ -108,6 +128,7 @@ function InstitutionRegistration() {
             value={formData.institution_type}
             onChange={handleChange}
             className="regist_select"
+            disabled={isSubmitted}
             required
           >
             <option value="" disabled hidden>
@@ -123,6 +144,7 @@ function InstitutionRegistration() {
             value={formData.country}
             onChange={handleChange}
             className="regist_select"
+            disabled={isSubmitted}
             required
           >
             <option value="" disabled hidden>
@@ -139,6 +161,7 @@ function InstitutionRegistration() {
             placeholder="Adresse"
             value={formData.address}
             onChange={handleChange}
+            disabled={isSubmitted}
             required
           />
 
@@ -148,6 +171,7 @@ function InstitutionRegistration() {
             placeholder="E-Mail"
             value={formData.email}
             onChange={handleChange}
+            disabled={isSubmitted}
             required
           />
 
@@ -157,6 +181,7 @@ function InstitutionRegistration() {
             placeholder="Passwort"
             value={formData.password}
             onChange={handleChange}
+            disabled={isSubmitted}
             required
           />
 
@@ -170,6 +195,7 @@ function InstitutionRegistration() {
               name="agb_accepted"
               checked={formData.agb_accepted}
               onChange={handleChange}
+              disabled={isSubmitted}
               required
               className="regist-check"
             />
@@ -184,8 +210,10 @@ function InstitutionRegistration() {
             .
           </label>
 
-          <button disabled={!isPasswordValid || !formData.agb_accepted}>
-            Jetzt Registrieren
+          <button
+            disabled={!isPasswordValid || !formData.agb_accepted || isSubmitted}
+          >
+            {isSubmitted ? "Weiterleitung..." : "Jetzt Registrieren"}
             <FontAwesomeIcon icon={faAngleRight} />
           </button>
         </form>
