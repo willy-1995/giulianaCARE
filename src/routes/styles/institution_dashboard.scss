@@ -1,15 +1,45 @@
+.institution-dashboard-div {
+}
+
 .institution-action-buttons {
-  width: 100%;
+  width: 80%;
+  margin: 0 auto;
+  margin-top: 20px;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 20px;
   gap: 50px;
+  background-color: var(--accent-color-low);
+  padding: 10px;
+  box-shadow: 0 0 10px var(--accent-color);
+  border-radius: 15px;
+  color: white;
+
+  @media (max-width: 700px) {
+    flex-direction: column;
+    width: 90%;
+  }
+}
+
+.action-button-div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 
   button {
     width: 300px;
     margin: 0;
   }
+}
+
+.default-info-div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.default-contact-info {
+  max-width: auto;
 }
 
 .client-list {
@@ -31,6 +61,9 @@ summary {
   width: 150px;
   padding: 5px;
   margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* Chrome, Safari, Edge */

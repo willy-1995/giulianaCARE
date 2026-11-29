@@ -21,6 +21,8 @@ import {
   faTrash,
   faSliders,
   faCaretDown,
+  faBuilding,
+  faPersonCircleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import { API_BASE } from "../assets/base_url";
 import { corpName } from "../assets/constants";
@@ -60,6 +62,7 @@ interface Contact {
 
 interface User {
   price: string;
+  company_name: string;
 }
 
 interface Protocol {
@@ -703,7 +706,7 @@ export default function InstitutionDashboard() {
   };
 
   return (
-    <div className="body-div dashboard-div">
+    <div className="body-div institution-dashboard-div">
       <SubNavbar />
       {welcomeModal && (
         <div className="modal-overlay">
@@ -741,21 +744,33 @@ export default function InstitutionDashboard() {
       {message && <div className="message-div">{message}</div>}
       <div className="dash-section">
         <div className="institution-action-buttons">
-          <button onClick={() => openClientModal()}>Person hinzufügen</button>
+          <div className="default-info-div">
+            <span>
+              <strong>
+                <FontAwesomeIcon icon={faBuilding} /> Angemeldet als:{" "}
+              </strong>
+            </span>
+            {hasDefaultContact && (
+              <span className="default-contact-info">
+                <strong>
+                  <FontAwesomeIcon icon={faPersonCircleExclamation} />{" "}
+                  Standard-Notfallkontakt aktiv:
+                </strong>{" "}
+                {defaultContact.firstname} {defaultContact.lastname}
+              </span>
+            )}
+          </div>
 
-          <button type="button" onClick={() => setDefaultContactModal(true)}>
-            {hasDefaultContact
-              ? "Standard-Notfallkontakt bearbeiten"
-              : "Standard-Notfallkontakt"}
-          </button>
+          <div className="action-button-div">
+            <button onClick={() => openClientModal()}>Person hinzufügen</button>
+            <button type="button" onClick={() => setDefaultContactModal(true)}>
+              {hasDefaultContact
+                ? "Standard-Notfallkontakt bearbeiten"
+                : "Standard-Notfallkontakt"}
+            </button>
+          </div>
         </div>
 
-        {hasDefaultContact && (
-          <p className="default-contact-info">
-            <strong>Standard-Notfallkontakt aktiv:</strong>{" "}
-            {defaultContact.firstname} {defaultContact.lastname}
-          </p>
-        )}
         <div className="client-div section-sub-div">
           {loading ? (
             <div className="spinner">Daten werden geladen... </div>
