@@ -706,7 +706,10 @@ export default function InstitutionDashboard() {
   };
 
   return (
-    <div className="body-div institution-dashboard-div">
+    <div
+      className="body-div institution-dashboard-div"
+      id="institution-dashboard-div"
+    >
       <SubNavbar />
       {welcomeModal && (
         <div className="modal-overlay">
@@ -742,7 +745,7 @@ export default function InstitutionDashboard() {
       )}
 
       {message && <div className="message-div">{message}</div>}
-      <div className="dash-section">
+      <div className="dash-section" id="institution-dash-section">
         <div className="institution-action-buttons">
           <div className="default-info-div">
             <span>
@@ -784,7 +787,10 @@ export default function InstitutionDashboard() {
                       /////////////////////////////////////////////////////////////////
                       CLIENT CARD HEADING 
                       ////////////////////////////////////////////////////////////////*/}
-                      <div className="client-heading">
+                      <div
+                        className="client-heading "
+                        id="mobile-client-heading"
+                      >
                         <h2>
                           {client.title} {client.firstname} {client.lastname}{" "}
                           {/*
