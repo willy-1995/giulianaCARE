@@ -15,7 +15,7 @@ import { loadProtocol } from "../assets/loader";
 import SubNavbar from "./components/navbar_sub";
 import Footer from "./components/footer";
 import "./styles/dashboard.scss";
-import "./styles/institution_dashboard.scss";
+
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faTrash,
