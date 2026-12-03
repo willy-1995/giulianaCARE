@@ -704,7 +704,42 @@ export function Datasecurity() {
         </div>
 
         <div className="paragraph">
-          <h3>23. Änderungen dieser Datenschutzerklärung</h3>
+          <h3>23. Haftpflichtsiegel der Exali AG</h3>
+
+          <ul className="data-ul">
+            <li>
+              1. Beschreibung und Umfang der Datenverarbeitung Diese Seite nutzt
+              eine Einbindung des Haftpflichtsiegels der Exali AG. Das grafische
+              Element des Siegels wird von den Servern der Exali AG nachgeladen.
+              Hierzu wird auf Grund der technischen Gestaltung des Internets
+              Ihre IP-Adresse verarbeitet, um die Grafik an Ihren Browser zu
+              übertragen. Wenn Sie dieses Siegel anklicken, verlassen Sie unsere
+              Seite und werden auf die Server der Exali AG weitergeleitet. Mehr
+              Informationen finden Sie in der Datenschutzerklärung von Exali:
+              https://www.exali.de/Ueber-exali/Rechtliches/Datenschutzerklaerung,100401.php#Verwendung/Einbindung%20des%20exali.de-Haftpflicht-Siegels
+            </li>
+            <li>
+              2. Rechtsgrundlage für die Datenverarbeitung Rechtsgrundlage für
+              die Datenverarbeitung ist Art. 6 Abs. 1 lit. f) DS-GVO
+              (berechtigtes Interesse).
+            </li>
+            <li>
+              3. Zweck der Datenverarbeitung Die Datenverarbeitung dient dem
+              Zweck den Nachweis der gesetzlich vorgegebenen Pflichtangaben zur
+              Berufshaftpflicht nach § 2 Abs. 11 DL-InfoV) optisch ansprechend
+              zu erbringen.
+            </li>
+            <li>
+              4. Berechtigtes Interesse Unser berechtigtes Interesse für die
+              Datenverarbeitung ergibt sich aus dem Zweck ein ansprechendes
+              Onlineangebot zu bieten und unseren Informationspflichten in
+              gestalterisch ansprechender Weise nachzukommen.
+            </li>
+          </ul>
+        </div>
+
+        <div className="paragraph">
+          <h3>24. Änderungen dieser Datenschutzerklärung</h3>
 
           <p>
             Wir behalten uns vor, diese Datenschutzerklärung anzupassen, wenn
