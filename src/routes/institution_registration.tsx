@@ -104,9 +104,6 @@ function InstitutionRegistration() {
       <div className="distance-div">
         {message}
         {deleteMessage && <div className="deleteMessage">{deleteMessage}</div>}
-        {message && !deleteMessage && (
-          <div className="info-message">{message}</div>
-        )}
 
         <form onSubmit={registHandler} className="regist-form">
           <h1>
