@@ -1,7 +1,7 @@
 
 <?php
 
-require_once "cors.php";
+require_once __DIR__ . "/cors.php";
 require_once "envloader.php";
 require_once "users_crud.php";
 require_once __DIR__ . "/auth/jwt.php";
