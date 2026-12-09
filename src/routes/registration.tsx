@@ -57,6 +57,7 @@ function Registration() {
     e.preventDefault();
 
     try {
+      console.log("Starte Registrierung:", `${API_BASE}/api/users_manager.php`);
       // 1. Account in deiner DB anlegen
       const response = await fetch(`${API_BASE}/api/users_manager.php`, {
         method: "POST",
