@@ -30,6 +30,10 @@ class InstitutionManager
     ) {
         $cleanEmail = trim($email);
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+
+        // Eindeutigen Registrierungscode erzeugen
+        //$registrationCode = strtoupper(bin2hex(random_bytes(8)));
+
         $this->conn->beginTransaction();
 
         try {
@@ -49,24 +53,60 @@ class InstitutionManager
             $userId = (int)$this->conn->lastInsertId();
 
             // 2. Einrichtung mit users.id verknüpft speichern
+            // 2. Einrichtung mit eindeutigem Registrierungscode speichern
             $sqlInstitution = "INSERT INTO `institutions` (
-                                `user_id`, `company_name`, `institution_type`,
-                                `country`, `address`, `email`, `password`, `agb_accepted`
-                            ) VALUES (
-                                :user_id, :company_name, :institution_type,
-                                :country, :address, :email, :password, :agb_accepted
-                            )";
+                    `user_id`, `company_name`, `institution_type`,
+                    `country`, `address`, `email`, `password`,
+                    `agb_accepted`, `registration_code`
+                ) VALUES (
+                    :user_id, :company_name, :institution_type,
+                    :country, :address, :email, :password,
+                    :agb_accepted, :registration_code
+                )";
+
             $stmtInstitution = $this->conn->prepare($sqlInstitution);
-            $createdInstitution = $stmtInstitution->execute([
-                ':user_id' => $userId,
-                ':company_name' => trim($companyName),
-                ':institution_type' => trim($institutionType),
-                ':country' => trim($country),
-                ':address' => trim($address),
-                ':email' => $cleanEmail,
-                ':password' => $hashedPassword,
-                ':agb_accepted' => $agbAccepted ? 1 : 0,
-            ]);
+
+            $createdInstitution = false;
+            $maxAttempts = 5;
+
+            for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+
+                // Neuen zufälligen Registrierungscode erzeugen
+                $registrationCode = strtoupper(bin2hex(random_bytes(8)));
+
+                try {
+                    $createdInstitution = $stmtInstitution->execute([
+                        ':user_id' => $userId,
+                        ':company_name' => trim($companyName),
+                        ':institution_type' => trim($institutionType),
+                        ':country' => trim($country),
+                        ':address' => trim($address),
+                        ':email' => $cleanEmail,
+                        ':password' => $hashedPassword,
+                        ':agb_accepted' => $agbAccepted ? 1 : 0,
+                        ':registration_code' => $registrationCode
+                    ]);
+
+                    break;
+                } catch (PDOException $e) {
+
+                    $errorInfo = $e->errorInfo ?? [];
+
+                    // Nur bei einer doppelten Registrierungscode-Kollision wiederholen
+                    $isDuplicateCode =
+                        isset($errorInfo[1]) &&
+                        (int)$errorInfo[1] === 1062 &&
+                        str_contains($e->getMessage(), 'registration_code');
+
+                    if (!$isDuplicateCode || $attempt === $maxAttempts) {
+                        throw $e;
+                    }
+                }
+            }
+
+            if (!$createdInstitution) {
+                throw new Exception("Einrichtung konnte nicht angelegt werden.");
+            }
 
             if (!$createdInstitution) {
                 throw new Exception("Einrichtung konnte nicht in `institutions` gespeichert werden.");
@@ -124,8 +164,9 @@ class InstitutionManager
     public function getInstitution(int $id)
     {
         $sql = "SELECT `id`, `user_id`, `company_name`, `institution_type`,
-                       `country`, `address`, `email`, `agb_accepted`, `created_at`
-                FROM `institutions` WHERE `id` = :id LIMIT 1";
+               `country`, `address`, `email`, `agb_accepted`,
+               `registration_code`, `created_at`
+        FROM `institutions` WHERE `id` = :id LIMIT 1";
         $stmt = $this->conn->prepare($sql);
         $stmt->execute([':id' => $id]);
         $institution = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -138,8 +179,9 @@ class InstitutionManager
     public function getInstitutionByUserId(int $userId)
     {
         $sql = "SELECT `id`, `user_id`, `company_name`, `institution_type`,
-                       `country`, `address`, `email`, `agb_accepted`, `created_at`
-                FROM `institutions` WHERE `user_id` = :user_id LIMIT 1";
+               `country`, `address`, `email`, `agb_accepted`,
+               `registration_code`, `created_at`
+        FROM `institutions` WHERE `user_id` = :user_id LIMIT 1";
         $stmt = $this->conn->prepare($sql);
         $stmt->execute([':user_id' => $userId]);
         $institution = $stmt->fetch(PDO::FETCH_ASSOC);

@@ -20,34 +20,115 @@ class UserManager
     // ==========================================
     // CREATE: User Account
     // ==========================================
+
     public function createUser($userData)
     {
         try {
             $this->conn->beginTransaction();
 
-            $sql = "INSERT INTO users (email, password, price, country, area_code, agb_accepted) 
-                    VALUES (:email, :password, :price, :country, :area_code, :agb_accepted)";
+            $sql = "INSERT INTO users (
+                    email,
+                    password,
+                    price,
+                    country,
+                    area_code,
+                    agb_accepted,
+                    institution_id
+                )
+                VALUES (
+                    :email,
+                    :password,
+                    :price,
+                    :country,
+                    :area_code,
+                    :agb_accepted,
+                    :institution_id
+                )";
+
             $stmt = $this->conn->prepare($sql);
-            $hashedPassword = password_hash($userData['password'], PASSWORD_BCRYPT);
+
+            $hashedPassword = password_hash(
+                $userData['password'],
+                PASSWORD_BCRYPT
+            );
+
+            // Institutions-ID übernehmen, sofern vorhanden
+            $institutionId = !empty($userData['institution_id'])
+                ? (int)$userData['institution_id']
+                : null;
 
             $stmt->execute([
-                ':email'        => $userData['email'],
-                ':password'     => $hashedPassword,
-                ':price'        => $userData['price'] ?? null,
-                ':country'      => $userData['country'] ?? null,
-                ':area_code'    => $userData['area_code'] ?? null,
-                ':agb_accepted' => $userData['agb_accepted'] ?? null,
+                ':email'          => $userData['email'],
+                ':password'       => $hashedPassword,
+                ':price'          => $userData['price'] ?? null,
+                ':country'        => $userData['country'] ?? null,
+                ':area_code'      => $userData['area_code'] ?? null,
+                ':agb_accepted'   => $userData['agb_accepted'] ?? null,
+                ':institution_id' => $institutionId
             ]);
 
             $userId = $this->conn->lastInsertId();
 
             $this->conn->commit();
+
             return $userId;
         } catch (Exception $e) {
-            if ($this->conn->inTransaction()) $this->conn->rollBack();
+
+            if ($this->conn->inTransaction()) {
+                $this->conn->rollBack();
+            }
+
             throw $e;
         }
     }
+
+
+    public function assignInstitutionToUser($userId, $institutionId)
+    {
+        // Aktuelle Institutionszuordnung prüfen
+        $sqlCheck = "
+        SELECT institution_id
+        FROM users
+        WHERE id = :id
+        LIMIT 1
+    ";
+
+        $stmtCheck = $this->conn->prepare($sqlCheck);
+        $stmtCheck->execute([
+            ':id' => $userId
+        ]);
+
+        $user = $stmtCheck->fetch(PDO::FETCH_ASSOC);
+
+        if (!$user) {
+            return false;
+        }
+
+        // Bereits derselben Institution zugeordnet
+        if ((int)$user['institution_id'] === (int)$institutionId) {
+            return true;
+        }
+
+        // Keine bestehende Zuordnung überschreiben
+        if ($user['institution_id'] !== null) {
+            return false;
+        }
+
+        $sqlUpdate = "
+        UPDATE users
+        SET institution_id = :institution_id
+        WHERE id = :id
+        AND institution_id IS NULL
+    ";
+
+        $stmtUpdate = $this->conn->prepare($sqlUpdate);
+
+        return $stmtUpdate->execute([
+            ':institution_id' => $institutionId,
+            ':id' => $userId
+        ]);
+    }
+
 
     /**
      * E-Mail bei Registrierung senden (Nachdem Create & Stripe erfolgreich waren aufrufen)

@@ -22,7 +22,7 @@
       margin-bottom: 20px;
     }
 
-    input {
+    input:not([type="checkbox"]) {
       width: 90%;
       background-color: white;
       margin-bottom: 20px;
@@ -57,4 +57,85 @@
 .institution-button {
   width: 270px;
   margin-top: 50px;
+}
+
+.institution-info {
+  text-align: center;
+  margin-bottom: 10px;
+  color: white;
+}
+
+//CAREMATCH REGISTRATION
+
+.carematch-regist-form {
+  background-color: var(--accent-color);
+  padding: 20px;
+  border-radius: 15px;
+  margin-bottom: 100px;
+  margin-top: 100px;
+
+  h1 {
+    text-align: center;
+    margin-bottom: 20px;
+  }
+
+  .multi-select-options {
+    width: 90%;
+    height: 200px;
+    background-color: white;
+    overflow-y: scroll;
+    margin: 0 auto;
+    margin-bottom: 20px;
+    border-radius: 15px;
+    box-shadow: 0 0 10px gray;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+
+    .multi-select-option {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      padding: 0 5px;
+      margin: 5px;
+      width: auto;
+
+      .multi-check {
+        margin: unset;
+      }
+    }
+  }
+  .checkbox-label {
+    display: unset;
+    text-align: center;
+    width: 90%;
+    margin: 0 auto;
+    margin-bottom: 20px;
+    .regist-check {
+      margin: unset;
+      width: 15px;
+      margin-right: 5px;
+    }
+  }
+
+  #cm-pw {
+    margin-bottom: 20px;
+  }
+
+  .error-text {
+    text-align: center;
+    margin-bottom: 20px;
+  }
+
+  .care-check-label {
+    background-color: white;
+    border-radius: 15px;
+    box-shadow: 0 0 10px gray;
+    display: flex;
+    flex-direction: row;
+    width: 85%;
+    margin: 0 auto;
+    margin-bottom: 20px;
+    padding: 10px;
+  }
 }

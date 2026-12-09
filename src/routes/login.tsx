@@ -49,13 +49,11 @@ function Login() {
       const role = String(profileData.role ?? profileData.user?.role ?? "")
         .trim()
         .toLowerCase();
-      console.log("Login-Antwort:", profileData, "Erkannte Rolle:", role);
 
       const targetRoute =
         role === "institution"
           ? "/institution_dashboard"
           : "/telecare_dashboard";
-      console.log("Zielroute:", targetRoute);
 
       if (profileData.success) {
         setMessage(

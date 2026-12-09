@@ -1,4 +1,7 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { useRef } from "react";
+import { API_BASE } from "./assets/base_url";
 import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import Landingpage from "./routes/landingpage";
 import TeleCare from "./routes/telecare";
@@ -30,9 +33,47 @@ import CareMatchLanding from "./routes/carematch";
 import CarematchRegistration from "./routes/carematch_registration";
 import CarematchLogin from "./routes/carematch_login";
 import CarematchDashboard from "./routes/carematch_dashboard";
-import CarematchProfileView from "./routes/carematch_profileView";
+
 import CarematchOwnProfile from "./routes/carematch_ownprofile";
 import CarematchEditProfile from "./routes/carematch_editprofile";
+
+function PageViewTracker() {
+  const location = useLocation();
+  const lastTrackedPath = useRef<string | null>(null);
+
+  useEffect(() => {
+    const currentPath = location.pathname;
+
+    // Nur die beiden öffentlichen Seiten erfassen
+    let page: string | null = null;
+
+    if (currentPath === "/" || currentPath === "/telecare") {
+      page = "telecare";
+    } else if (currentPath === "/main") {
+      page = "landing";
+    }
+
+    if (!page) return;
+
+    // Doppelte Erfassung desselben Seitenaufrufs verhindern
+    if (lastTrackedPath.current === currentPath) return;
+
+    lastTrackedPath.current = currentPath;
+
+    fetch(`${API_BASE}/api/pageViews.php`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ page }),
+      keepalive: true,
+    }).catch((error) => {
+      console.error("Tracking fehlgeschlagen:", error);
+    });
+  }, [location.pathname]);
+
+  return null;
+}
 
 function App() {
   const [token, setToken] = useState<string | null>(
@@ -50,6 +91,7 @@ function App() {
     <div>
       <Router>
         <ScrollToTop />
+        <PageViewTracker />
         <Routes>
           {/* Bestehende öffentliche Routen */}
 
@@ -91,16 +133,9 @@ function App() {
               </ProtectedRoute>
             }
           />
+
           <Route
-            path="/carematch_profile/:id"
-            element={
-              <ProtectedRoute>
-                <CarematchProfileView />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/carematch_profile"
+            path="/carematch_ownprofile"
             element={
               <ProtectedRoute>
                 <CarematchOwnProfile />

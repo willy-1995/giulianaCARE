@@ -11,6 +11,7 @@ import { deleteClient } from "../assets/deleter";
 import { deleteContact } from "../assets/deleter";
 import { loadUser } from "../assets/loader";
 import { loadProtocol } from "../assets/loader";
+import { loadInstitutionUsers } from "../assets/loader";
 //import { checkCallTimes } from "../assets/call_api";
 import SubNavbar from "./components/navbar_sub";
 import Footer from "./components/footer";
@@ -23,6 +24,8 @@ import {
   faCaretDown,
   faBuilding,
   faPersonCircleExclamation,
+  faIdCard,
+  faClone,
 } from "@fortawesome/free-solid-svg-icons";
 import { API_BASE } from "../assets/base_url";
 import { corpName } from "../assets/constants";
@@ -72,6 +75,13 @@ interface Protocol {
   reason: string;
   lastname: string;
   firstname: string;
+}
+
+interface InstitutionUser {
+  id: number;
+  email: string;
+  price: string;
+  subscription_status: string;
 }
 
 const initialUserState = {
@@ -137,6 +147,11 @@ export default function InstitutionDashboard() {
   const [useDefaultContactForAll, setUseDefaultContactForAll] = useState(false);
   const [askDefaultContactModal, setAskDefaultContactModal] = useState(false);
   const [pendingClientId, setPendingClientId] = useState<number | null>(null);
+  const [institutionUsers, setInstitutionUsers] = useState<InstitutionUser[]>(
+    [],
+  );
+  const [institutionUsersLoading, setInstitutionUsersLoading] = useState(false);
+  const [registrationCode, setRegistrationCode] = useState("");
 
   //Price formation for frontend
   // Preisschema mit explizitem Typ definieren
@@ -186,6 +201,7 @@ export default function InstitutionDashboard() {
   useEffect(() => {
     // Beim Laden des Dashboards User-Daten abrufen
     loadUserHandler();
+    loadInstitutionUsersHandler();
     // Falls du Clients und Kontakte auch hier lädst:
     // loadClients(setLoading);
     // loadContacts(setLoading);
@@ -195,6 +211,8 @@ export default function InstitutionDashboard() {
   useEffect(() => {
     const handleFocus = () => {
       loadUserHandler();
+      loadInstitutionUsersHandler();
+
       loadClients(setLoading).then((res) => {
         if (res && res.success) setClients(res.data);
       });
@@ -367,6 +385,31 @@ export default function InstitutionDashboard() {
     if (data && data.success && data.user) {
       // Setzt das Preisschema des Benutzers
       setUser(data.user);
+    }
+  };
+
+  //=====================================
+  //HANDLE Institution-User Load)
+  //======================================
+  //
+
+  const loadInstitutionUsersHandler = async () => {
+    setInstitutionUsersLoading(true);
+
+    try {
+      const result = await loadInstitutionUsers();
+
+      if (result && result.success) {
+        setInstitutionUsers(result.users);
+        setRegistrationCode(result.registration_code || "");
+      } else {
+        console.error(
+          "Einrichtungsnutzer konnten nicht geladen werden:",
+          result?.message,
+        );
+      }
+    } finally {
+      setInstitutionUsersLoading(false);
     }
   };
 
@@ -750,28 +793,94 @@ export default function InstitutionDashboard() {
           <div className="default-info-div">
             <span>
               <strong>
-                <FontAwesomeIcon icon={faBuilding} /> Angemeldet als:{" "}
+                <FontAwesomeIcon icon={faBuilding} /> Angemeldet als:
               </strong>
             </span>
-            {hasDefaultContact && (
-              <span className="default-contact-info">
+
+            {registrationCode && (
+              <div className="institution-registration-code">
                 <strong>
-                  <FontAwesomeIcon icon={faPersonCircleExclamation} />{" "}
-                  Standard-Notfallkontakt aktiv:
-                </strong>{" "}
-                {defaultContact.firstname} {defaultContact.lastname}
-              </span>
+                  <FontAwesomeIcon icon={faIdCard} /> Dein Einrichtungscode:
+                </strong>
+
+                {registrationCode}
+
+                <button
+                  type="button"
+                  className="copy-button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(registrationCode);
+                    setMessage("Einrichtungscode kopiert!");
+                    setTimeout(() => setMessage(""), 3000);
+                  }}
+                >
+                  <FontAwesomeIcon icon={faClone} />
+                </button>
+              </div>
+            )}
+
+            {hasDefaultContact && (
+              <div className="default-contact-div">
+                <span>
+                  <strong>
+                    <FontAwesomeIcon icon={faPersonCircleExclamation} />{" "}
+                    Standard-Notfallkontakt aktiv:
+                  </strong>{" "}
+                  {defaultContact.firstname} {defaultContact.lastname}
+                </span>
+                <button
+                  type="button"
+                  id="addDefaultContact"
+                  onClick={() => setDefaultContactModal(true)}
+                >
+                  {hasDefaultContact ? "Bearbeiten" : "Hinzufügen"}
+                </button>
+              </div>
             )}
           </div>
 
-          <div className="action-button-div">
-            <button onClick={() => openClientModal()}>Person hinzufügen</button>
-            <button type="button" onClick={() => setDefaultContactModal(true)}>
-              {hasDefaultContact
-                ? "Standard-Notfallkontakt bearbeiten"
-                : "Standard-Notfallkontakt"}
-            </button>
-          </div>
+          <div className="action-button-div"></div>
+        </div>
+
+        <div className="institution-users-section section-sub-div">
+          <h2>Registrierte Einrichtungsteilnehmer</h2>
+
+          <p>Nutzer, die sich mit deinem Einrichtungscode registriert haben.</p>
+
+          {institutionUsersLoading ? (
+            <p>Nutzer werden geladen...</p>
+          ) : institutionUsers.length > 0 ? (
+            <div className="institution-users-list">
+              {institutionUsers.map((institutionUser) => (
+                <div key={institutionUser.id} className="institution-user-card">
+                  <div>
+                    <strong>{institutionUser.email}</strong>
+
+                    <p>
+                      Paket:{" "}
+                      {packageNames[institutionUser.price] ||
+                        institutionUser.price ||
+                        "Nicht angegeben"}
+                    </p>
+
+                    <p>
+                      Abonnementstatus:{" "}
+                      {institutionUser.subscription_status === "active"
+                        ? "Aktiv"
+                        : institutionUser.subscription_status === "unpaid"
+                          ? "Nicht bezahlt"
+                          : institutionUser.subscription_status || "Unbekannt"}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p>
+              Bisher hat sich noch kein Nutzer mit deinem Einrichtungscode
+              registriert.
+            </p>
+          )}
         </div>
 
         <div className="client-div section-sub-div">
@@ -1010,12 +1119,7 @@ export default function InstitutionDashboard() {
                   </div>
                 ))
               ) : (
-                <div className="noListInfo">
-                  <p>Trage deine zu betreuende Person ein</p>
-                  <button onClick={() => openClientModal()}>
-                    Person hinzufügen
-                  </button>
-                </div>
+                <div className="noListInfo"></div>
               )}
             </div>
           )}

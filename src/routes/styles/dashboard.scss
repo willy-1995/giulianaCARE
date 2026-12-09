@@ -403,3 +403,66 @@
     }
   }
 }
+
+//INSTITUTIONS
+
+.institution-users-section {
+  margin-bottom: 30px;
+
+  h2 {
+    margin-bottom: 10px;
+  }
+
+  > p {
+    margin-bottom: 15px;
+  }
+}
+
+.institution-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.institution-user-card {
+  padding: 15px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fff;
+
+  p {
+    margin: 6px 0 0;
+  }
+}
+
+.institution-registration-code {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.copy-button {
+  background-color: white;
+  color: var(--button-color);
+  font-size: 1.3rem;
+  height: 37px;
+  width: 37px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  box-shadow: none;
+  border: none;
+}
+
+.default-contact-div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+
+  #addDefaultContact {
+    width: auto;
+    margin: 0;
+    margin-left: 10px;
+  }
+}

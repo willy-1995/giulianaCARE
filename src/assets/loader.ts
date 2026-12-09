@@ -160,3 +160,142 @@ export const loadVapiStats = async (): Promise<VapiStatsResponse> => {
     };
   }
 };
+
+
+// PAGE VIEW STATISTICS
+
+export interface PageViewStats {
+  success: boolean;
+  totalViews: number;
+  telecareViews: number;
+  landingViews: number;
+  averagePerDay: number;
+  averagePerMonth: number;
+  hourlyStats: {
+    hour: number;
+    views: number;
+  }[];
+  weekdayStats: {
+    weekday: number;
+    views: number;
+  }[];
+  monthlyStats: {
+    month: string;
+    views: number;
+  }[];
+  dailyStats: {
+    date: string;
+    views: number;
+  }[];
+}
+
+export interface PageViewFilters {
+  page?: "all" | "telecare" | "landing";
+  from?: string;
+  to?: string;
+  groupBy?: "hour" | "weekday" | "day" | "month";
+}
+
+export const loadPageViewStats = async (
+  filters: PageViewFilters = {},
+): Promise<PageViewStats> => {
+  const token = localStorage.getItem("token");
+
+  const emptyStats: PageViewStats = {
+    success: false,
+    totalViews: 0,
+    telecareViews: 0,
+    landingViews: 0,
+    averagePerDay: 0,
+    averagePerMonth: 0,
+    hourlyStats: [],
+    weekdayStats: [],
+    monthlyStats: [],
+    dailyStats: [],
+  };
+
+  if (!token) return emptyStats;
+
+  try {
+    const params = new URLSearchParams();
+
+    if (filters.page) params.append("page", filters.page);
+    if (filters.from) params.append("from", filters.from);
+    if (filters.to) params.append("to", filters.to);
+    if (filters.groupBy) params.append("groupBy", filters.groupBy);
+
+    const response = await fetch(
+      `${API_BASE}/api/analytics.php?${params.toString()}`,
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const rawData = await response.text();
+    const data: PageViewStats = JSON.parse(rawData);
+
+    if (!response.ok || !data.success) {
+      console.error("Fehler beim Laden der Seitenaufrufe:", data);
+      return emptyStats;
+    }
+
+    return data;
+  } catch (error) {
+    console.error("Fehler beim Laden der Seitenaufrufe:", error);
+    return emptyStats;
+  }
+};
+
+
+
+export interface InstitutionUser {
+  id: number;
+  email: string;
+  price: string;
+  subscription_status: string;
+}
+
+export const loadInstitutionUsers = async () => {
+  const token = localStorage.getItem("token");
+
+  if (!token) {
+    return { success: false, users: [], message: "Kein Token vorhanden" };
+  }
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/users_manager.php?institution_users=1`,
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      return {
+        success: false,
+        users: [],
+        message: data.message || "Nutzer konnten nicht geladen werden.",
+      };
+    }
+
+    return data;
+  } catch (error) {
+    console.error("Fehler beim Laden der Einrichtung-Nutzer:", error);
+
+    return {
+      success: false,
+      users: [],
+      message: "Verbindungsfehler beim Laden der Nutzer.",
+    };
+  }
+};

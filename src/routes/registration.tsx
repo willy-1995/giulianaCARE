@@ -28,6 +28,7 @@ function Registration() {
     country: "",
     price: "",
     agb_accepted: false,
+    institution_code: "",
   });
 
   const handleChange = (
@@ -108,7 +109,7 @@ function Registration() {
     <div className="body-div registration-div">
       <Navbar />
       <div className="distance-div">
-        {deleteMessage && <div className="deleteMessage">{deleteMessage}</div>}
+        <div className="deleteMessage">{deleteMessage}</div>
         <form onSubmit={registHandler} className="regist-form">
           <h1>Registrierung</h1>
 
@@ -155,6 +156,18 @@ function Registration() {
             value={formData.area_code}
             onChange={handleChange}
             required
+          />
+
+          <p className="institution-info">
+            Registrierst du dich über eine Einrichtung? Falls ja, hier den
+            Einrichtungscode eingeben:
+          </p>
+          <input
+            type="text"
+            name="institution_code"
+            placeholder="Einrichtungscode (optional)"
+            value={formData.institution_code}
+            onChange={handleChange}
           />
 
           <input

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { API_BASE } from "../assets/base_url";
 
 export default function CarematchLogin() {
   const [email, setEmail] = useState("");
@@ -10,15 +11,18 @@ export default function CarematchLogin() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch("/carematch_api.php?action=login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+      const res = await fetch(
+        `${API_BASE}/api/carematch_api.php?action=login`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        },
+      );
       const data = await res.json();
       if (data.success) {
         localStorage.setItem("token", data.token);
-        navigate("/carematch/dashboard"); // Direkt via Router weiterleiten
+        navigate("/carematch_ownprofile"); // Direkt via Router weiterleiten
       } else {
         setError(data.message);
       }
