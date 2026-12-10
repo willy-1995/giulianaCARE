@@ -24,7 +24,7 @@ function SubNavbar() {
   };
 
   const toDashboard = () => {
-    navigate("/dashboard"); // Passe den Pfad zu deinem Dashboard an
+    navigate("/telecare_dashboard"); // Passe den Pfad zu deinem Dashboard an
   };
 
   return (
