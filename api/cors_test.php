@@ -1,22 +1,36 @@
+
 <?php
+// ==================================================
+// CORS KONFIGURATION
+// ==================================================
 
-ini_set('display_errors', '1');
-error_reporting(E_ALL);
+$allowed_origins = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "https://www.giuliana-care.de",
+    "https://giuliana-care.de"
+];
 
-header('Content-Type: text/plain; charset=UTF-8');
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
-echo "PHP WIRD AUSGEFÜHRT!";
+// Nur erlaubte Origins freigeben
+if (in_array($origin, $allowed_origins, true)) {
+    header("Access-Control-Allow-Origin: " . $origin);
+    header("Vary: Origin");
+}
 
-$logFile = __DIR__ . '/users_error.log';
+header("Access-Control-Allow-Credentials: true");
 
-$result = file_put_contents(
-    $logFile,
-    date('Y-m-d H:i:s') . " - TEST ERFOLGREICH\n",
-    FILE_APPEND | LOCK_EX
+header(
+    "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, X-Access-Token"
 );
 
-echo "\n";
+header(
+    "Access-Control-Allow-Methods: GET, POST, PUT, PATCH, OPTIONS, DELETE"
+);
 
-echo $result !== false
-    ? "LOGDATEI ERFOLGREICH BESCHRIEBEN!"
-    : "FEHLER: LOGDATEI KANN NICHT BESCHRIEBEN WERDEN!";
+// OPTIONS-Anfragen direkt beantworten
+if ($_SERVER["REQUEST_METHOD"] === "OPTIONS") {
+    http_response_code(204);
+    exit;
+}

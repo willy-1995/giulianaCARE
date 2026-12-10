@@ -1,4 +1,3 @@
-
 <?php
 
 // ==================================================
@@ -81,6 +80,23 @@ register_shutdown_function(function (): void {
 // ==================================================
 
 require_once __DIR__ . "/cors.php";
+// CORS-DIAGNOSE
+$headersSent = headers_sent($sentFile, $sentLine);
+
+file_put_contents(
+    __DIR__ . '/users_error.log',
+    date('Y-m-d H:i:s') .
+    ' | CORS CHECK | ' .
+    json_encode([
+        'origin' => $_SERVER['HTTP_ORIGIN'] ?? 'UNKNOWN',
+        'headers_sent' => $headersSent,
+        'sent_file' => $sentFile ?? null,
+        'sent_line' => $sentLine ?? null,
+        'headers' => headers_list()
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) .
+    PHP_EOL,
+    FILE_APPEND | LOCK_EX
+);
 require_once __DIR__ . "/envloader.php";
 require_once __DIR__ . "/users_crud.php";
 require_once __DIR__ . "/auth/jwt.php";
