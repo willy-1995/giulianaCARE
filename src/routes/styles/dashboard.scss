@@ -406,6 +406,12 @@
 
 //INSTITUTIONS
 
+#institution-dash-section {
+  width: 90%;
+  margin: 0 auto;
+  margin-top: 50px;
+}
+
 .institution-users-section {
   margin-bottom: 30px;
 
@@ -465,4 +471,39 @@
     margin: 0;
     margin-left: 10px;
   }
+}
+
+.institution-commissions-section {
+}
+.institution-commission-controls {
+  display: flex;
+  flex-direction: row;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.member-label {
+  display: flex;
+  flex-direction: row;
+  gap: 10px;
+}
+
+.comm-button {
+  width: 200px;
+  margin: unset;
+}
+
+.institution-commission-list {
+  height: 400px;
+  overflow-y: scroll;
+  padding: 5px 0;
+}
+
+.institution-commission-card {
+  border-radius: 15px;
+  box-shadow: 0 0 10px var(--accent-color);
+  width: 90%;
+  margin: 0 auto;
+  margin-bottom: 20px;
+  padding: 10px;
 }

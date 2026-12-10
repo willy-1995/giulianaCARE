@@ -299,3 +299,83 @@ export const loadInstitutionUsers = async () => {
     };
   }
 };
+
+
+// GET COMMISSIONS
+export const loadCommissions = async (
+  setLoading: (loading: boolean) => void
+) => {
+  const token = localStorage.getItem("token");
+
+  if (!token) {
+    return { success: false, message: "Kein Token vorhanden" };
+  }
+
+  setLoading(true);
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/commissions_manager.php`,
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const rawData = await response.text();
+    const data = JSON.parse(rawData);
+
+    return data;
+  } catch (error) {
+    console.error("Fehler beim Laden der Vermittlungen:", error);
+    return {
+      success: false,
+      message: "Vermittlungen konnten nicht geladen werden.",
+    };
+  } finally {
+    setLoading(false);
+  }
+};
+
+
+// GET INSTITUTION MEMBERS
+export const loadInstitutionMembers = async (
+  setLoading: (loading: boolean) => void
+) => {
+  const token = localStorage.getItem("token");
+
+  if (!token) {
+    return { success: false, message: "Kein Token vorhanden" };
+  }
+
+  setLoading(true);
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/institution_members_manager.php`,
+      {
+        method: "GET",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const rawData = await response.text();
+    const data = JSON.parse(rawData);
+
+    return data;
+  } catch (error) {
+    console.error("Fehler beim Laden der Mitarbeiter:", error);
+    return {
+      success: false,
+      message: "Mitarbeiter konnten nicht geladen werden.",
+    };
+  } finally {
+    setLoading(false);
+  }
+};

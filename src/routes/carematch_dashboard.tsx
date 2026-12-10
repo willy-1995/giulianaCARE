@@ -85,7 +85,10 @@ export default function CarematchDashboard() {
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [profileModal, setProfileModal] = useState(false);
+
   const controller = useRef<AbortController | null>(null);
+
   const requestId = useRef(0);
 
   const textChange = (e: React.ChangeEvent<HTMLInputElement>) =>
@@ -143,13 +146,12 @@ export default function CarematchDashboard() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(
-        `${API_BASE}/api/carematch_api.php?${paramsFor(reset ? 0 : offset)}`,
-        {
-          headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
-          signal: c.signal,
-        },
-      );
+     const response = await fetch(
+  `${API_BASE}/api/carematch_api.php?${paramsFor(reset ? 0 : offset)}`,
+  {
+    signal: c.signal,
+  },
+);
       const data = await response.json();
       if (!response.ok || !data.success)
         throw new Error(
@@ -332,7 +334,9 @@ export default function CarematchDashboard() {
                   </span>
                 </div>
               </div>
-              <div className="img-div"></div>
+              <div className="img-div">
+                
+              </div>
 
               <p>
                 <b>
@@ -382,6 +386,12 @@ export default function CarematchDashboard() {
         </div>
       </div>
       <Footer />
+      {/*MODALS */}
+      {profileModal && (
+        <div></div>
+
+      )}
+
     </div>
   );
 }

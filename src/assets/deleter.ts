@@ -97,3 +97,87 @@ export const deleteUser = async (
     setLoading(false);
   }
 };
+
+
+// DELETE COMMISSION
+export const deleteCommission = async (
+  id: number,
+  setLoading: (loading: boolean) => void
+) => {
+  const token = localStorage.getItem("token");
+
+  if (!token) {
+    return { success: false, message: "Kein Token vorhanden" };
+  }
+
+  setLoading(true);
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/commissions_manager.php`,
+      {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id }),
+      }
+    );
+
+    const data = await response.json();
+
+    return data;
+  } catch (error) {
+    console.error("Fehler beim Löschen der Vermittlung:", error);
+
+    return {
+      success: false,
+      message: "Vermittlung konnte nicht gelöscht werden.",
+    };
+  } finally {
+    setLoading(false);
+  }
+};
+
+
+// DELETE INSTITUTION MEMBER
+export const deleteInstitutionMember = async (
+  id: number,
+  setLoading: (loading: boolean) => void
+) => {
+  const token = localStorage.getItem("token");
+
+  if (!token) {
+    return { success: false, message: "Kein Token vorhanden" };
+  }
+
+  setLoading(true);
+
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/institution_members_manager.php`,
+      {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id }),
+      }
+    );
+
+    const data = await response.json();
+
+    return data;
+  } catch (error) {
+    console.error("Fehler beim Löschen des Mitarbeiters:", error);
+
+    return {
+      success: false,
+      message: "Mitarbeiter konnte nicht gelöscht werden.",
+    };
+  } finally {
+    setLoading(false);
+  }
+};

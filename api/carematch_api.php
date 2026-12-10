@@ -526,74 +526,66 @@ try {
         // GET: PROFIL UND PROFILSUCHE
         // ==================================
 
-        case 'GET':
+       case 'GET':
 
-            $currentUserId = getUserIdFromToken();
+    if ($action === 'profile') {
 
-            if ($action === 'profile') {
+        // Profilansicht bleibt geschützt
+        $currentUserId = getUserIdFromToken();
 
-                $profileId = $_GET['id'] ?? $currentUserId;
+        $profileId = $_GET['id'] ?? $currentUserId;
 
-                $user = $manager->getUser($profileId);
+        $user = $manager->getUser($profileId);
 
-                if (!$user) {
-                    http_response_code(404);
-                    echo json_encode([
-                        "success" => false,
-                        "message" => "Profil nicht gefunden."
-                    ]);
-                    exit;
-                }
+        if (!$user) {
+            http_response_code(404);
+            echo json_encode([
+                "success" => false,
+                "message" => "Profil nicht gefunden."
+            ]);
+            exit;
+        }
 
-                echo json_encode([
-                    "success" => true,
-                    "user" => $user
-                ]);
-            } elseif ($action === 'search') {
+        echo json_encode([
+            "success" => true,
+            "user" => $user
+        ]);
 
-                $currentUser = $manager->getUser($currentUserId);
+    } elseif ($action === 'search') {
 
-                if (!$currentUser) {
-                    http_response_code(404);
-                    echo json_encode([
-                        "success" => false,
-                        "message" => "Benutzer nicht gefunden."
-                    ]);
-                    exit;
-                }
+        // Öffentliche Suche: Kein Login erforderlich
+        $filters = $_GET;
 
-                $filters = $_GET;
-                $filters['role'] = $currentUser['role'];
+        $limit = isset($_GET['limit'])
+            ? (int)$_GET['limit']
+            : 10;
 
-                $limit = isset($_GET['limit'])
-                    ? (int)$_GET['limit']
-                    : 10;
+        $offset = isset($_GET['offset'])
+            ? (int)$_GET['offset']
+            : 0;
 
-                $offset = isset($_GET['offset'])
-                    ? (int)$_GET['offset']
-                    : 0;
+        $results = $manager->searchProfiles(
+            $filters,
+            $limit,
+            $offset
+        );
 
-                $results = $manager->searchProfiles(
-                    $filters,
-                    $limit,
-                    $offset
-                );
+        echo json_encode([
+            "success" => true,
+            "data" => $results
+        ]);
 
-                echo json_encode([
-                    "success" => true,
-                    "data" => $results
-                ]);
-            } else {
+    } else {
 
-                http_response_code(400);
+        http_response_code(400);
 
-                echo json_encode([
-                    "success" => false,
-                    "message" => "Unbekannte Aktion."
-                ]);
-            }
+        echo json_encode([
+            "success" => false,
+            "message" => "Unbekannte Aktion."
+        ]);
+    }
 
-            break;
+    break;
 
 
         // ==================================
