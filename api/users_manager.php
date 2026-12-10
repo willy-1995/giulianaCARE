@@ -1,9 +1,88 @@
 
 <?php
 
+// ==================================================
+// PRODUKTIONS-ERROR-LOGGING
+// ==================================================
+
+error_reporting(E_ALL);
+
+ini_set('display_errors', '0');
+ini_set('display_startup_errors', '0');
+ini_set('log_errors', '1');
+
+$requestId = bin2hex(random_bytes(8));
+$logFile = __DIR__ . '/users_error.log';
+
+/**
+ * Fehler in users_error.log schreiben.
+ * Die Datei wird automatisch erstellt, falls sie fehlt.
+ */
+function logUserError(string $message, array $context = []): void
+{
+    global $requestId, $logFile;
+
+    $entry = [
+        'timestamp' => date('Y-m-d H:i:s'),
+        'request_id' => $requestId,
+        'endpoint' => 'users_manager.php',
+        'method' => $_SERVER['REQUEST_METHOD'] ?? 'UNKNOWN',
+        'origin' => $_SERVER['HTTP_ORIGIN'] ?? 'UNKNOWN',
+        'message' => $message,
+        'context' => $context
+    ];
+
+    $line = json_encode(
+        $entry,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    ) . PHP_EOL;
+
+    $result = @file_put_contents(
+        $logFile,
+        $line,
+        FILE_APPEND | LOCK_EX
+    );
+
+    // Falls die Logdatei nicht beschreibbar ist:
+    if ($result === false) {
+        error_log('[GIULIANACARE] ' . $line);
+    }
+}
+
+// Logdatei beim ersten Aufruf automatisch anlegen.
+if (!file_exists($logFile)) {
+    if (@touch($logFile)) {
+        @chmod($logFile, 0640);
+    } else {
+        error_log('[GIULIANACARE] users_error.log konnte nicht erstellt werden.');
+    }
+}
+
+// Nicht abgefangene schwerwiegende PHP-Fehler protokollieren.
+register_shutdown_function(function (): void {
+    $error = error_get_last();
+
+    if ($error !== null && in_array(
+        $error['type'],
+        [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR],
+        true
+    )) {
+        logUserError('Fatal PHP Error', [
+            'error' => $error['message'],
+            'file' => $error['file'],
+            'line' => $error['line']
+        ]);
+    }
+});
+
+
+// ==================================================
+// API INITIALISIERUNG
+// ==================================================
+
 require_once __DIR__ . "/cors.php";
-require_once "envloader.php";
-require_once "users_crud.php";
+require_once __DIR__ . "/envloader.php";
+require_once __DIR__ . "/users_crud.php";
 require_once __DIR__ . "/auth/jwt.php";
 
 header("Content-Type: application/json; charset=UTF-8");
@@ -13,24 +92,26 @@ $method = $_SERVER['REQUEST_METHOD'];
 $userManager = new UserManager();
 
 try {
+
     switch ($method) {
 
         // ==========================================
         // CREATE (REGISTRIERUNG)
         // ==========================================
+
         case 'POST':
 
-            // Prüfen, ob gültiges JSON übermittelt wurde
             if (!is_array($input)) {
                 http_response_code(400);
+
                 echo json_encode([
                     "success" => false,
                     "message" => "Ungültiges JSON-Format."
                 ]);
+
                 exit;
             }
 
-            // Pflichtfelder prüfen
             if (
                 empty($input['email']) ||
                 empty($input['password']) ||
@@ -39,16 +120,16 @@ try {
                 !isset($input['agb_accepted'])
             ) {
                 http_response_code(400);
+
                 echo json_encode([
                     "success" => false,
                     "message" => "Bitte alle Felder ausfüllen."
                 ]);
+
                 exit;
             }
 
-            // ==========================================
             // INSTITUTIONSCODE PRÜFEN
-            // ==========================================
 
             $institutionId = null;
 
@@ -56,7 +137,6 @@ try {
                 trim((string)($input['institution_code'] ?? ''))
             );
 
-            // Nur prüfen, wenn ein Code eingegeben wurde
             if ($institutionCode !== '') {
 
                 $db = $userManager->getDb();
@@ -76,7 +156,6 @@ try {
 
                 $institution = $stmtInstitution->fetch(PDO::FETCH_ASSOC);
 
-                // Code existiert nicht
                 if (!$institution) {
                     http_response_code(400);
 
@@ -88,22 +167,17 @@ try {
                     exit;
                 }
 
-                // Gefundene Institution-ID übernehmen
                 $institutionId = (int)$institution['id'];
-
-                // Für die anschließende Speicherung bereitstellen
                 $input['institution_id'] = $institutionId;
             }
 
-            // ==========================================
             // PRÜFEN, OB E-MAIL BEREITS EXISTIERT
-            // ==========================================
 
             $existingUser = $userManager->getUserByEmail($input['email']);
 
             if ($existingUser) {
 
-                // 1. Fall: Nutzer ist bereits aktiv
+                // Nutzer ist bereits aktiv
                 if (
                     isset($existingUser['subscription_status']) &&
                     $existingUser['subscription_status'] === 'active'
@@ -118,8 +192,7 @@ try {
                     exit;
                 }
 
-                // 2. Fall: Nutzer existiert, hat aber noch nicht bezahlt
-                // Passwort prüfen, damit niemand fremde Accounts übernehmen kann
+                // Passwort prüfen
                 if (!password_verify($input['password'], $existingUser['password'])) {
                     http_response_code(401);
 
@@ -131,12 +204,9 @@ try {
                     exit;
                 }
 
-                // Passwort stimmt -> Bestehende ID weiterverwenden
-                // Passwort stimmt -> Bestehende ID weiterverwenden
                 $userId = (int)$existingUser['id'];
 
-                // Falls ein Institutionscode eingegeben wurde,
-                // bestehenden User der Institution zuordnen
+                // Institution zuordnen
                 if ($institutionId !== null) {
 
                     $assigned = $userManager->assignInstitutionToUser(
@@ -156,7 +226,6 @@ try {
                     }
                 }
 
-                // Neuen Token ausstellen
                 $token = createJWT(
                     $userId,
                     $input['email'],
@@ -164,7 +233,7 @@ try {
                 );
             } else {
 
-                // 3. Fall: Ganz normaler neuer Account
+                // Neuen Account erstellen
                 $userId = $userManager->createUser($input);
 
                 $token = createJWT(
@@ -195,21 +264,21 @@ try {
 
             $currentUserId = getUserIdFromToken();
 
-            // ==========================================
-            // ZUGEORDNETE NUTZER EINER EINRICHTUNG LADEN
-            // ==========================================
+            // Zugeordnete Nutzer einer Einrichtung laden
 
-            if (isset($_GET['institution_users']) && $_GET['institution_users'] === '1') {
+            if (
+                isset($_GET['institution_users']) &&
+                $_GET['institution_users'] === '1'
+            ) {
 
                 $db = $userManager->getDb();
 
-                // Institution anhand des angemeldeten Einrichtungskontos ermitteln
                 $stmtInstitution = $db->prepare("
-            SELECT id, registration_code
-FROM institutions
-WHERE user_id = :user_id
-LIMIT 1
-        ");
+                    SELECT id, registration_code
+                    FROM institutions
+                    WHERE user_id = :user_id
+                    LIMIT 1
+                ");
 
                 $stmtInstitution->execute([
                     ':user_id' => $currentUserId
@@ -217,7 +286,6 @@ LIMIT 1
 
                 $institution = $stmtInstitution->fetch(PDO::FETCH_ASSOC);
 
-                // Prüfen, ob der angemeldete Account eine Einrichtung ist
                 if (!$institution) {
                     http_response_code(403);
 
@@ -231,17 +299,16 @@ LIMIT 1
 
                 $institutionId = (int)$institution['id'];
 
-                // Alle dieser Einrichtung zugeordneten Nutzer laden
                 $stmtUsers = $db->prepare("
-            SELECT
-                id,
-                email,
-                price,
-                subscription_status
-            FROM users
-            WHERE institution_id = :institution_id
-            ORDER BY id DESC
-        ");
+                    SELECT
+                        id,
+                        email,
+                        price,
+                        subscription_status
+                    FROM users
+                    WHERE institution_id = :institution_id
+                    ORDER BY id DESC
+                ");
 
                 $stmtUsers->execute([
                     ':institution_id' => $institutionId
@@ -258,9 +325,7 @@ LIMIT 1
                 break;
             }
 
-            // ==========================================
-            // NORMALE USER-DATEN LADEN
-            // ==========================================
+            // Normale User-Daten laden
 
             $userData = $userManager->getUser($currentUserId);
 
@@ -288,6 +353,7 @@ LIMIT 1
         // ==========================================
         // UPDATE (PROFIL / PASSWORT AKTUALISIEREN)
         // ==========================================
+
         case 'PUT':
 
             $currentUserId = getUserIdFromToken();
@@ -309,7 +375,15 @@ LIMIT 1
                         "message" => "Update fehlgeschlagen."
                     ]);
                 }
-            } catch (Exception $e) {
+            } catch (Throwable $e) {
+
+                logUserError("Fehler beim Profil- oder Passwortupdate", [
+                    'user_id' => $currentUserId,
+                    'error' => $e->getMessage(),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                    'trace' => $e->getTraceAsString()
+                ]);
 
                 http_response_code(400);
 
@@ -325,42 +399,50 @@ LIMIT 1
         // ==========================================
         // DELETE (ACCOUNT LÖSCHEN)
         // ==========================================
+
         case 'DELETE':
+
             $currentUserId = getUserIdFromToken();
 
-            // Aktuellen Nutzer laden
             $userData = $userManager->getUser($currentUserId);
 
             if (!$userData) {
                 http_response_code(404);
+
                 echo json_encode([
                     "success" => false,
                     "message" => "Nutzer nicht gefunden."
                 ]);
+
                 break;
             }
 
             // Account nur bei unpaid oder canceled löschen
+
             $allowedStatuses = ['unpaid', 'canceled'];
             $subscriptionStatus = $userData['subscription_status'] ?? '';
 
             if (!in_array($subscriptionStatus, $allowedStatuses, true)) {
                 http_response_code(409);
+
                 echo json_encode([
                     "success" => false,
                     "message" => "Dein Account kann erst nach Ablauf deines Abonnements gelöscht werden."
                 ]);
+
                 break;
             }
 
-            // Account löschen
             if ($userManager->deleteUser($currentUserId)) {
+
                 echo json_encode([
                     "success" => true,
                     "message" => "Account gelöscht."
                 ]);
             } else {
+
                 http_response_code(500);
+
                 echo json_encode([
                     "success" => false,
                     "message" => "Fehler beim Löschen."
@@ -373,6 +455,7 @@ LIMIT 1
         // ==========================================
         // UNBEKANNTE REQUEST-METHODE
         // ==========================================
+
         default:
 
             http_response_code(405);
@@ -386,8 +469,12 @@ LIMIT 1
     }
 } catch (PDOException $e) {
 
-    // Datenbankfehler intern protokollieren
-    error_log("Database Error: " . $e->getMessage());
+    logUserError("Database Error", [
+        'error' => $e->getMessage(),
+        'file' => $e->getFile(),
+        'line' => $e->getLine(),
+        'trace' => $e->getTraceAsString()
+    ]);
 
     http_response_code(409);
 
@@ -399,10 +486,14 @@ LIMIT 1
         "success" => false,
         "message" => $msg
     ]);
-} catch (Exception $e) {
+} catch (Throwable $e) {
 
-    // Serverfehler intern protokollieren
-    error_log("Server Error: " . $e->getMessage());
+    logUserError("Server Error", [
+        'error' => $e->getMessage(),
+        'file' => $e->getFile(),
+        'line' => $e->getLine(),
+        'trace' => $e->getTraceAsString()
+    ]);
 
     http_response_code(500);
 
