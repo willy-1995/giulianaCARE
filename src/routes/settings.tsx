@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import SubNavbar from "./components/navbar_sub";
 import Footer from "./components/footer";
 import { updateUser } from "../assets/updater";
+import { deleteUser } from "../assets/deleter";
 import "./styles/settings.scss";
 import "./styles/main.scss";
 
@@ -180,6 +181,31 @@ export default function Settings() {
     }
   };
 
+  // Account löschen
+  const handleDeleteAccount = async () => {
+    if (!["unpaid", "canceled"].includes(subscriptionStatus)) {
+      alert(
+        "Dein Account kann aktuell nicht gelöscht werden. Bitte beachte zunächst deinen Abonnementstatus.",
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      "Möchtest du deinen Account wirklich unwiderruflich löschen?\n\nAlle zugehörigen Accountdaten werden gelöscht. Diese Aktion kann nicht rückgängig gemacht werden.",
+    );
+
+    if (!confirmed) return;
+
+    const result = await deleteUser(setLoading);
+
+    if (result.success) {
+      alert("Dein Account wurde erfolgreich gelöscht.");
+      navigate("/login");
+    } else {
+      alert(result.message || "Der Account konnte nicht gelöscht werden.");
+    }
+  };
+
   return (
     <div className="body-div settings-div">
       <SubNavbar />
@@ -204,6 +230,30 @@ export default function Settings() {
           >
             Passwort ändern
           </button>
+
+          <button
+            onClick={handleDeleteAccount}
+            className="logout setting-button"
+            disabled={
+              loading || !["unpaid", "canceled"].includes(subscriptionStatus)
+            }
+          >
+            {loading ? "Wird verarbeitet..." : "Account löschen"}
+          </button>
+
+          {subscriptionStatus === "cancel_pending" && (
+            <p className="status-info warning">
+              Dein Account kann erst nach Ablauf deines Abonnements gelöscht
+              werden.
+            </p>
+          )}
+
+          {["active", "past_due", "trialing"].includes(subscriptionStatus) && (
+            <p className="status-info warning">
+              Bitte kündige zunächst dein Abonnement. Eine Accountlöschung ist
+              erst nach dessen Ablauf möglich.
+            </p>
+          )}
 
           <button onClick={handleLogout} className="logout setting-button">
             Ausloggen

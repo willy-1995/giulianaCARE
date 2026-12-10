@@ -326,19 +326,41 @@ LIMIT 1
         // DELETE (ACCOUNT LÖSCHEN)
         // ==========================================
         case 'DELETE':
-
             $currentUserId = getUserIdFromToken();
 
-            if ($userManager->deleteUser($currentUserId)) {
+            // Aktuellen Nutzer laden
+            $userData = $userManager->getUser($currentUserId);
 
+            if (!$userData) {
+                http_response_code(404);
+                echo json_encode([
+                    "success" => false,
+                    "message" => "Nutzer nicht gefunden."
+                ]);
+                break;
+            }
+
+            // Account nur bei unpaid oder canceled löschen
+            $allowedStatuses = ['unpaid', 'canceled'];
+            $subscriptionStatus = $userData['subscription_status'] ?? '';
+
+            if (!in_array($subscriptionStatus, $allowedStatuses, true)) {
+                http_response_code(409);
+                echo json_encode([
+                    "success" => false,
+                    "message" => "Dein Account kann erst nach Ablauf deines Abonnements gelöscht werden."
+                ]);
+                break;
+            }
+
+            // Account löschen
+            if ($userManager->deleteUser($currentUserId)) {
                 echo json_encode([
                     "success" => true,
                     "message" => "Account gelöscht."
                 ]);
             } else {
-
                 http_response_code(500);
-
                 echo json_encode([
                     "success" => false,
                     "message" => "Fehler beim Löschen."
