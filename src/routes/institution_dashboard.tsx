@@ -1469,8 +1469,6 @@ export default function InstitutionDashboard() {
         <div className="institution-users-section section-sub-div">
           <h2>Registrierte Einrichtungsteilnehmer</h2>
 
-          <p>Nutzer, die sich mit deinem Einrichtungscode registriert haben.</p>
-
           {institutionUsersLoading ? (
             <p>Nutzer werden geladen...</p>
           ) : institutionUsers.length > 0 ? (
