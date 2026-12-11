@@ -107,6 +107,28 @@ $input = json_decode(file_get_contents("php://input"), true);
 $method = $_SERVER['REQUEST_METHOD'];
 $userManager = new UserManager();
 
+/**
+ * Verknüpft eine Registrierung mit einer zuvor angelegten Commission.
+ * Bereits signierte oder aktive Vermittlungen werden nicht zurückgestuft.
+ */
+function markMatchingCommissionsAsSigned(PDO $db, int $userId, string $email): void
+{
+    $stmt = $db->prepare("
+        UPDATE commissions
+        SET
+            customer_user_id = :user_id,
+            status = 'registered',
+            registered_at = COALESCE(registered_at, CURRENT_TIMESTAMP)
+        WHERE LOWER(TRIM(customer_email)) = :email
+          AND status = 'pending'
+    ");
+
+    $stmt->execute([
+        ':user_id' => $userId,
+        ':email' => strtolower(trim($email))
+    ]);
+}
+
 try {
 
     switch ($method) {
@@ -258,6 +280,14 @@ try {
                     $input['price']
                 );
             }
+
+            // Prüfen, ob für diese E-Mail bereits eine Commission angelegt wurde.
+            // Bei einem Treffer wird der Kunde mit seinem User-Account verknüpft.
+            markMatchingCommissionsAsSigned(
+                $userManager->getDb(),
+                (int)$userId,
+                (string)$input['email']
+            );
 
             http_response_code(201);
 

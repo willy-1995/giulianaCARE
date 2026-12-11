@@ -27,7 +27,6 @@ import { loadInstitutionMembers } from "../assets/loader";
 
 import { loadProtocol } from "../assets/loader";
 
-import { loadInstitutionUsers } from "../assets/loader";
 
 //import { checkCallTimes } from "../assets/call_api";
 
@@ -133,14 +132,12 @@ interface Protocol {
   firstname: string;
 }
 
-interface InstitutionUser {
-  id: number;
-
+interface InstitutionClient extends Client {
+  user_id: number;
   email: string;
-
   price: string;
-
   subscription_status: string;
+  protocol: Protocol[];
 }
 
 interface InstitutionMember {
@@ -307,11 +304,8 @@ export default function InstitutionDashboard() {
 
   const [pendingClientId, setPendingClientId] = useState<number | null>(null);
 
-  const [institutionUsers, setInstitutionUsers] = useState<InstitutionUser[]>(
-    [],
-  );
-
-  const [institutionUsersLoading, setInstitutionUsersLoading] = useState(false);
+  const [institutionClients, setInstitutionClients] = useState<InstitutionClient[]>([]);
+  const [institutionClientsLoading, setInstitutionClientsLoading] = useState(false);
 
   const [registrationCode, setRegistrationCode] = useState("");
 
@@ -388,7 +382,7 @@ export default function InstitutionDashboard() {
 
     loadUserHandler();
 
-    loadInstitutionUsersHandler();
+    loadInstitutionClientsHandler();
     loadCommissionsHandler();
     loadInstitutionMembersHandler();
 
@@ -405,7 +399,7 @@ export default function InstitutionDashboard() {
     const handleFocus = () => {
       loadUserHandler();
 
-      loadInstitutionUsersHandler();
+      loadInstitutionClientsHandler();
       loadCommissionsHandler();
       loadInstitutionMembersHandler();
 
@@ -663,25 +657,41 @@ export default function InstitutionDashboard() {
 
   //
 
-  const loadInstitutionUsersHandler = async () => {
-    setInstitutionUsersLoading(true);
+  const loadInstitutionClientsHandler = async () => {
+    setInstitutionClientsLoading(true);
 
     try {
-      const result = await loadInstitutionUsers();
-
-      if (result && result.success) {
-        setInstitutionUsers(result.users);
-
-        setRegistrationCode(result.registration_code || "");
-      } else {
-        console.error(
-          "Einrichtungsnutzer konnten nicht geladen werden:",
-
-          result?.message,
-        );
+      const token = localStorage.getItem("token");
+      if (!token) {
+        console.error("Kein Login-Token vorhanden.");
+        setInstitutionClients([]);
+        return;
       }
+
+      const response = await fetch(
+        `${API_BASE}/api/institution_clients_manager.php`,
+        {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Einrichtungs-Clients konnten nicht geladen werden.");
+      }
+
+      setInstitutionClients(Array.isArray(result.clients) ? result.clients : []);
+      setRegistrationCode(result.registration_code || "");
+    } catch (error) {
+      console.error("Fehler beim Laden der Einrichtungs-Clients:", error);
+      setInstitutionClients([]);
     } finally {
-      setInstitutionUsersLoading(false);
+      setInstitutionClientsLoading(false);
     }
   };
 
@@ -1466,41 +1476,76 @@ export default function InstitutionDashboard() {
           <div className="action-button-div"></div>
         </div>
 
-        <div className="institution-users-section section-sub-div">
-          <h2>Registrierte Einrichtungsteilnehmer</h2>
+        <div className="institution-client-section section-sub-div">
+          <h2>Registrierte Kunden</h2>
+          <p>Kundenprofile der Nutzer, die sich mit deinem Einrichtungscode registriert haben.</p>
 
-          {institutionUsersLoading ? (
-            <p>Nutzer werden geladen...</p>
-          ) : institutionUsers.length > 0 ? (
-            <div className="institution-users-list">
-              {institutionUsers.map((institutionUser) => (
-                <div key={institutionUser.id} className="institution-user-card">
-                  <div>
-                    <strong>{institutionUser.email}</strong>
+          {institutionClientsLoading ? (
+            <p>Kunden werden geladen...</p>
+          ) : institutionClients.length > 0 ? (
+            <div className="institution-client-list">
+              {institutionClients.map((institutionClient) => (
+                <details
+                  key={institutionClient.id}
+                  className="institution-client-card"
+                >
+                  <summary>
+                    <div className="institution-client-summary">
+                      <strong>
+                        {institutionClient.lastname}, {institutionClient.firstname}
+                      </strong>
+                      <span>{userAge(institutionClient.birthday)} Jahre</span>
+                      <span>
+                        {packageNames[institutionClient.price] ||
+                          institutionClient.price ||
+                          "Paket nicht angegeben"}
+                      </span>
+                      <span className={`institution-client-status ${institutionClient.status === "active" ? "is-active" : "is-inactive"}`}>
+                        {institutionClient.status === "active" ? "Aktiv" : "Inaktiv"}
+                      </span>
+                    </div>
+                  </summary>
 
-                    <p>
-                      Paket:{" "}
-                      {packageNames[institutionUser.price] ||
-                        institutionUser.price ||
-                        "Nicht angegeben"}
-                    </p>
+                  <div className="institution-client-details">
+                    <h3>Anrufzeiten und Medikation</h3>
+                    <div className="institution-client-call-row">
+                      <strong>Anruf 1</strong>
+                      <span>{institutionClient.call_1 || "Keine Anrufzeit hinterlegt"}</span>
+                      <span>{institutionClient.medication_1 || "Keine Medikation hinterlegt"}</span>
+                    </div>
+                    <div className="institution-client-call-row">
+                      <strong>Anruf 2</strong>
+                      <span>{institutionClient.call_2 || "Keine Anrufzeit hinterlegt"}</span>
+                      <span>{institutionClient.medication_2 || "Keine Medikation hinterlegt"}</span>
+                    </div>
+                    <div className="institution-client-call-row">
+                      <strong>Anruf 3</strong>
+                      <span>{institutionClient.call_3 || "Keine Anrufzeit hinterlegt"}</span>
+                      <span>{institutionClient.medication_3 || "Keine Medikation hinterlegt"}</span>
+                    </div>
 
-                    <p>
-                      Abonnementstatus:{" "}
-                      {institutionUser.subscription_status === "active"
-                        ? "Aktiv"
-                        : institutionUser.subscription_status === "unpaid"
-                          ? "Nicht bezahlt"
-                          : institutionUser.subscription_status || "Unbekannt"}
-                    </p>
+                    <h3>Anrufprotokoll</h3>
+                    {institutionClient.protocol?.length ? (
+                      <div className="institution-client-protocol">
+                        {institutionClient.protocol.map((entry) => (
+                          <div className="institution-client-protocol-entry" key={entry.id}>
+                            <strong>
+                              {new Date(entry.created_at).toLocaleString("de-DE")}
+                            </strong>
+                            <p>{entry.reason}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p>Für diesen Kunden liegen noch keine Protokolleinträge vor.</p>
+                    )}
                   </div>
-                </div>
+                </details>
               ))}
             </div>
           ) : (
             <p>
-              Bisher hat sich noch kein Nutzer mit deinem Einrichtungscode
-              registriert.
+              Es wurden noch keine Kundenprofile für registrierte Einrichtungsteilnehmer angelegt.
             </p>
           )}
         </div>

@@ -52,6 +52,21 @@ class CommissionManager
 
     public function getAll(int $institutionId): array
     {
+        // Den Commission-Status anhand des bereits von Stripe gepflegten User-Status synchronisieren.
+        // Die Stripe-Webhook-Datei selbst muss dafür nicht verändert werden.
+        $syncStmt = $this->conn->prepare("
+            UPDATE commissions c
+            INNER JOIN users u ON u.id = c.customer_user_id
+            SET c.status = CASE
+                WHEN u.subscription_status IN ('active', 'cancel_pending') THEN 'confirmed'
+                ELSE 'registered'
+            END
+            WHERE c.institution_id = :institution_id
+              AND c.customer_user_id IS NOT NULL
+              AND c.status <> 'cancelled'
+        ");
+        $syncStmt->execute([':institution_id' => $institutionId]);
+
         $stmt = $this->conn->prepare("
             SELECT
                 c.id,
@@ -114,12 +129,14 @@ class CommissionManager
                 institution_member_id,
                 customer_name,
                 customer_email,
+                status,
                 commission_amount
             ) VALUES (
                 :institution_id,
                 :institution_member_id,
                 :customer_name,
                 :customer_email,
+                'pending',
                 :commission_amount
             )
         ");
