@@ -895,15 +895,344 @@ PROMPT;
             $transcript = '';
         }
 
-        $metadata = $message['call']['metadata']
-            ?? $message['metadata']
-            ?? $data['metadata']
-            ?? [];
 
         $metadata = array_merge(
-            $message['call']['assistantOverrides']['variableValues'] ?? [],
-            $metadata
+            is_array($message['artifact']['variableValues'] ?? null)
+                ? $message['artifact']['variableValues']
+                : [],
+            is_array($message['call']['metadata'] ?? null)
+                ? $message['call']['metadata']
+                : [],
+            is_array($message['metadata'] ?? null)
+                ? $message['metadata']
+                : [],
+            is_array($data['metadata'] ?? null)
+                ? $data['metadata']
+                : []
         );
+
+
+
+
+        // ==================================================
+        // TESTANRUF: ABSCHLUSS UND AUSWERTUNG
+        // ==================================================
+
+        $isTestCall = filter_var(
+            $metadata['testCall'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+
+        if ($isTestCall) {
+
+            error_log("VAPI WEBHOOK: Testanruf erkannt.");
+
+            $testCallId = filter_var(
+                $metadata['testCallId'] ?? null,
+                FILTER_VALIDATE_INT
+            );
+
+            $vapiCallId = $message['call']['id']
+                ?? $message['callId']
+                ?? $message['id']
+                ?? $data['call']['id']
+                ?? null;
+
+            if (!$testCallId || !$vapiCallId) {
+                error_log(
+                    "TEST WEBHOOK ERROR: TestCallId oder VapiCallId fehlt."
+                );
+                return;
+            }
+
+            // Datensatz laden und Call-ID überprüfen
+            $stmt = $db->prepare("
+                SELECT
+                    id,
+                    name,
+                    phone,
+                    email,
+                    medication,
+                    vapi_call_id,
+                    status,
+                    email_sent
+                FROM test_calls
+                WHERE id = ?
+                LIMIT 1
+            ");
+
+            $stmt->execute([$testCallId]);
+            $testCall = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if (
+                !$testCall ||
+                !hash_equals(
+                    (string)$testCall['vapi_call_id'],
+                    (string)$vapiCallId
+                )
+            ) {
+                error_log(
+                    "TEST WEBHOOK ERROR: Datensatz oder Vapi-ID stimmt nicht überein."
+                );
+                return;
+            }
+
+            // Bereits fehlgeschlagene Anrufe nicht erneut verarbeiten
+            if ($testCall['status'] === 'failed') {
+                return;
+            }
+
+            $endedReason = $message['endedReason']
+                ?? $message['call']['endedReason']
+                ?? '';
+
+            $summary = $message['analysis']['summary']
+                ?? $message['artifact']['analysis']['summary']
+                ?? '';
+
+            if (!is_string($summary)) {
+                $summary = '';
+            }
+
+            // Transkript aus verschiedenen möglichen Feldern lesen
+            $transcript = $message['transcript']
+                ?? $message['artifact']['transcript']
+                ?? '';
+
+            if (!is_string($transcript)) {
+                $transcript = '';
+            }
+
+            // Falls kein fertiges Transkript vorhanden ist:
+            // Gespräch aus den Nachrichten zusammensetzen.
+            $conversationMessages = $message['artifact']['messages']
+                ?? $message['messages']
+                ?? [];
+
+            if ($transcript === '' && is_array($conversationMessages)) {
+
+                $transcriptLines = [];
+
+                foreach ($conversationMessages as $entry) {
+
+                    if (!is_array($entry)) {
+                        continue;
+                    }
+
+                    $role = $entry['role'] ?? 'unknown';
+
+                    $content = $entry['message']
+                        ?? $entry['content']
+                        ?? '';
+
+                    if (!is_string($content) || trim($content) === '') {
+                        continue;
+                    }
+
+                    $speaker = match ($role) {
+                        'assistant', 'bot' => 'GiulianaCARE',
+                        'user' => 'Teilnehmer',
+                        default => 'Unbekannt'
+                    };
+
+                    $transcriptLines[] =
+                        $speaker . ': ' . trim($content);
+                }
+
+                $transcript = implode("\n\n", $transcriptLines);
+            }
+
+            // Bekannte Gründe für nicht zustande gekommene Anrufe
+
+            $failedReasons = [
+                'customer-did-not-answer',
+                'customer-busy',
+                'voicemail',
+                'twilio-failed-to-connect-call',
+                'vonage-failed-to-connect-call',
+                'vonage-rejected',
+                'phone-call-provider-closed-call',
+                'pipeline-error-twilio-execution-failed',
+                'assistant-join-timed-out',
+                'worker-shutdown'
+            ];
+
+            $isTechnicalFailure = (
+                str_starts_with($endedReason, 'call.start.error-')
+                || str_starts_with($endedReason, 'call.ringing.error-')
+                || str_starts_with($endedReason, 'call.in-progress.error-')
+            );
+
+            $isFailedCall = (
+                $endedReason === ''
+                || in_array($endedReason, $failedReasons, true)
+                || $isTechnicalFailure
+            );
+
+
+            // Ohne Gesprächsinhalte keine Auswertung versenden
+            if (
+                $isFailedCall
+                || (trim($summary) === '' && trim($transcript) === '')
+            ) {
+
+                $stmt = $db->prepare("
+                    UPDATE test_calls
+                    SET status = 'failed',
+                        ended_reason = ?
+                    WHERE id = ?
+                ");
+
+                $stmt->execute([
+                    $endedReason ?: 'Keine Gesprächsdaten vorhanden',
+                    $testCallId
+                ]);
+
+                error_log(
+                    "TEST CALL: Kein erfolgreicher Gesprächsabschluss. Keine E-Mail."
+                );
+
+                return;
+            }
+
+            // Gesprächsdaten speichern
+            $stmt = $db->prepare("
+                UPDATE test_calls
+                SET status = 'completed',
+                    summary = ?,
+                    transcript = ?,
+                    ended_reason = ?
+                WHERE id = ?
+            ");
+
+            $stmt->execute([
+                $summary,
+                $transcript,
+                $endedReason,
+                $testCallId
+            ]);
+
+            // Doppelte E-Mails verhindern:
+            // Nur ein Webhook darf den Versand beanspruchen.
+            $claimStmt = $db->prepare("
+                UPDATE test_calls
+                SET email_sent = 1
+                WHERE id = ?
+                  AND email_sent = 0
+            ");
+
+            $claimStmt->execute([$testCallId]);
+
+            if ($claimStmt->rowCount() !== 1) {
+                error_log(
+                    "TEST CALL: E-Mail bereits versendet oder Versand läuft."
+                );
+                return;
+            }
+
+            // Mailer laden
+            require_once __DIR__ . '/mailer.php';
+
+            // Alle dynamischen Inhalte HTML-sicher machen
+            $escape = static function ($value) {
+                return htmlspecialchars(
+                    (string)$value,
+                    ENT_QUOTES | ENT_SUBSTITUTE,
+                    'UTF-8'
+                );
+            };
+
+            $safeName = $escape($testCall['name']);
+            $safePhone = $escape($testCall['phone']);
+            $safeMedication = nl2br($escape($testCall['medication']));
+            $safeSummary = nl2br($escape(
+                $summary !== '' ? $summary : 'Keine Zusammenfassung verfügbar.'
+            ));
+            $safeTranscript = nl2br($escape(
+                $transcript !== '' ? $transcript : 'Kein Transkript verfügbar.'
+            ));
+            $safeEndedReason = $escape($endedReason);
+
+            $html = "
+                <div style='font-family:Arial,sans-serif;max-width:750px;margin:auto;color:#333;'>
+
+                    <div style='background:#37598c;color:white;padding:25px;border-radius:8px 8px 0 0;'>
+                        <h2 style='margin:0;'>GiulianaCARE – Testanruf</h2>
+                        <p style='margin-bottom:0;'>Ihre Gesprächsauswertung</p>
+                    </div>
+
+                    <div style='padding:25px;border:1px solid #ddd;'>
+
+                        <h3>Gesprächsdaten</h3>
+
+                        <p><strong>Name:</strong> {$safeName}</p>
+                        <p><strong>Telefonnummer:</strong> {$safePhone}</p>
+                        <p><strong>Hinterlegte Medikation:</strong><br>{$safeMedication}</p>
+                        <p><strong>Beendigungsgrund:</strong> {$safeEndedReason}</p>
+
+                        <hr>
+
+                        <h3>Gesprächszusammenfassung</h3>
+                        <div style='background:#f4f6f9;padding:15px;border-radius:5px;line-height:1.6;'>
+                            {$safeSummary}
+                        </div>
+
+                        <h3>Gesprächsprotokoll</h3>
+                        <div style='background:#f4f6f9;padding:15px;border-radius:5px;line-height:1.7;white-space:normal;'>
+                            {$safeTranscript}
+                        </div>
+
+                    </div>
+
+                    <div style='padding:15px;text-align:center;color:#777;font-size:12px;'>
+                        Automatisch erstellte Testauswertung von GiulianaCARE.
+                    </div>
+
+                </div>
+            ";
+
+            // E-Mail versenden
+            $mailSent = sendMail(
+                $testCall['email'],
+                'GiulianaCARE – Ihre Testanruf-Auswertung',
+                $html
+            );
+
+            if ($mailSent) {
+
+                $stmt = $db->prepare("
+                    UPDATE test_calls
+                    SET email_sent = 1,
+                        email_sent_at = NOW()
+                    WHERE id = ?
+                ");
+
+                $stmt->execute([$testCallId]);
+
+                error_log(
+                    "TEST CALL: Auswertung erfolgreich versendet. ID: $testCallId"
+                );
+            } else {
+
+                // Versand fehlgeschlagen: erneuten Versuch ermöglichen
+                $stmt = $db->prepare("
+                    UPDATE test_calls
+                    SET email_sent = 0
+                    WHERE id = ?
+                ");
+
+                $stmt->execute([$testCallId]);
+
+                error_log(
+                    "TEST CALL ERROR: E-Mail konnte nicht versendet werden."
+                );
+            }
+
+            // Ganz wichtig:
+            // Testanrufe dürfen niemals in die reguläre Eskalation gelangen.
+            return;
+        }
+
 
         $clientId = isset($metadata['clientId']) ? (int)$metadata['clientId'] : null;
         $cycle = isset($metadata['cycle']) ? (int)$metadata['cycle'] : 1;
