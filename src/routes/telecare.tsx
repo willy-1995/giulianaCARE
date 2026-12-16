@@ -64,7 +64,7 @@ function TeleCare() {
   const slidesData = [
     "Tägliche Betreuungsanrufe, Medikamenten- und Terminerinnerungen. 365 Tage",
     "Keine Extra-Geräte. Keine Installation. Die betreute Person muss nur den Hörer abnehmen!",
-    "Sorgen Sie präventiv für die Eigenständigkeit ihres Senioren",
+    "Sorge präventiv für die Eigenständigkeit Deines Senioren",
     "Hohe Datenschutzvorkehrungen und Serverstandort in Deutschland",
   ];
 
@@ -392,17 +392,17 @@ function TeleCare() {
               vertraut ist: das Telefon.
             </p>
             <h3>
-              Entlastung für dich <FontAwesomeIcon icon={faHandshakeAngle} />
+              Entlastung für Dich <FontAwesomeIcon icon={faHandshakeAngle} />
             </h3>
             <p>
               "Oh nein, ich wollte doch noch nach Oma hören!". "Hat Opa heute
               seine Medikamente genommen?". Diese Fragen gehen im Alltag neben
               Arbeit, Haushalt und Terminen schnell unter. {corpName}{" "}
-              Telefonbetreuung unterstützt dich bei der Betreuung von
-              Angehörigen und hält dir den Rücken frei.
+              Telefonbetreuung unterstützt Dich bei der Betreuung von
+              Angehörigen und hält Dir den Rücken frei.
             </p>
             <h3>
-              Wir schützen deine Daten <FontAwesomeIcon icon={faShieldHalved} />
+              Wir schützen Deine Daten <FontAwesomeIcon icon={faShieldHalved} />
             </h3>
             <p>
               Unsere Server befinden sich ausschließlich in Deutschland und
@@ -470,7 +470,7 @@ function TeleCare() {
             Brauche ich extra Hardware oder muss ich Software installieren?
           </summary>
           <p>
-            Nein, du brauchst keine extra Hardware und musst keine extra
+            Nein, Du brauchst keine extra Hardware und musst keine extra
             Software installieren. Unser Sprachassistent ruft deinen Angehörigen
             direkt auf dem Telefon oder Handy an.
           </p>
@@ -522,7 +522,7 @@ function TeleCare() {
           <p>
             Deine Daten bleiben in Deutschland, dank inländischer
             Server-Standorte. giulianaCARE verzichtet auf Tracking, Cookies und
-            die unerlaubte Weitergabe ihrer Daten an Dritte.
+            die unerlaubte Weitergabe Deiner Daten an Dritte.
           </p>
         </details>
       </div>

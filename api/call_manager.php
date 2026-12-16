@@ -107,20 +107,16 @@ try {
 
             case 'test_call':
 
-                // Rate-Limit: maximal 2 Testanrufe pro Stunde
-                checkRateLimit(
-                    'landingpage_test_call',
-                    2,
-                    3600
-                );
+                // 1. Rate-Limit: maximal 2 Testanrufe pro Stunde
+                checkRateLimit('landingpage_test_call', 2, 3600);
 
-                // 1. POST-Daten entgegennehmen
+                // 2. POST-Daten entgegennehmen
                 $testPhone = trim($_POST['phone_number'] ?? '');
                 $testName = trim($_POST['name'] ?? '');
                 $testMedication = trim($_POST['medication'] ?? '');
                 $testEmail = trim($_POST['email'] ?? '');
 
-                // 2. Pflichtfelder prüfen
+                // 3. Pflichtfelder prüfen
                 if (
                     $testPhone === '' ||
                     $testName === '' ||
@@ -130,14 +126,14 @@ try {
                     http_response_code(400);
 
                     echo json_encode([
-                        "success" => false,
-                        "message" => "Bitte fülle alle Pflichtfelder aus."
+                        'success' => false,
+                        'message' => 'Bitte füllen Sie alle Pflichtfelder aus.'
                     ]);
 
                     exit;
                 }
 
-                // 3. E-Mail validieren
+                // 4. E-Mail-Adresse validieren
                 if (
                     strlen($testEmail) > 254 ||
                     !filter_var($testEmail, FILTER_VALIDATE_EMAIL)
@@ -145,17 +141,17 @@ try {
                     http_response_code(400);
 
                     echo json_encode([
-                        "success" => false,
-                        "message" => "Bitte gib eine gültige E-Mail-Adresse ein."
+                        'success' => false,
+                        'message' => 'Bitte geben Sie eine gültige E-Mail-Adresse ein.'
                     ]);
 
                     exit;
                 }
 
-                // 4. Telefonnummer bereinigen
+                // 5. Telefonnummer bereinigen
                 $testPhone = preg_replace('/[^0-9+]/', '', $testPhone);
 
-                // Deutsche Nummer in internationales Format umwandeln
+                // Deutsche Nummer mit 0 in internationales Format umwandeln
                 if (strpos($testPhone, '0') === 0) {
                     $testPhone = '+49' . substr($testPhone, 1);
                 }
@@ -165,132 +161,216 @@ try {
                     http_response_code(400);
 
                     echo json_encode([
-                        "success" => false,
-                        "message" => "Bitte gib eine gültige Telefonnummer ein."
+                        'success' => false,
+                        'message' => 'Bitte geben Sie eine gültige Telefonnummer ein.'
                     ]);
 
                     exit;
                 }
 
-                // 5. Name und Medikation zusätzlich begrenzen
-                if (strlen($testName) > 150 || strlen($testMedication) > 1000) {
+                // 6. Name und Medikation begrenzen
+                if (
+                    strlen($testName) > 150 ||
+                    strlen($testMedication) > 1000
+                ) {
                     http_response_code(400);
 
                     echo json_encode([
-                        "success" => false,
-                        "message" => "Name oder Medikation ist zu lang."
+                        'success' => false,
+                        'message' => 'Die eingegebenen Daten sind zu lang.'
                     ]);
 
                     exit;
                 }
 
-                // 6. Testanruf über Vapi starten
-                $callStarted = executeDirectTestCall(
+                // 7. Testanruf zunächst in der Datenbank speichern
+                $insertStmt = $db->prepare("
+        INSERT INTO test_calls (
+            name,
+            phone,
+            email,
+            medication,
+            status
+        ) VALUES (?, ?, ?, ?, 'pending')
+    ");
+
+                $insertStmt->execute([
+                    $testName,
+                    $testPhone,
+                    $testEmail,
+                    $testMedication
+                ]);
+
+                $testCallDbId = (int)$db->lastInsertId();
+
+                // 8. Testanruf über Vapi starten
+                $vapiCallId = executeDirectTestCall(
                     $testPhone,
                     $testName,
                     $testMedication,
-                    $testEmail
+                    $testEmail,
+                    $testCallDbId
                 );
 
-                // 7. Ergebnis zurückgeben
-                if (!$callStarted) {
+                // 9. Datenbankstatus und Vapi-ID aktualisieren
+                $updateStmt = $db->prepare("
+        UPDATE test_calls
+        SET status = ?, vapi_call_id = ?
+        WHERE id = ?
+    ");
+
+                $updateStmt->execute([
+                    $vapiCallId ? 'in_progress' : 'failed',
+                    $vapiCallId ?: null,
+                    $testCallDbId
+                ]);
+
+                // 10. Ergebnis zurückgeben
+                if (!$vapiCallId) {
                     http_response_code(500);
 
                     echo json_encode([
-                        "success" => false,
-                        "message" => "Der Testanruf konnte nicht gestartet werden."
+                        'success' => false,
+                        'message' => 'Der Testanruf konnte leider nicht gestartet werden.'
                     ]);
 
                     exit;
                 }
 
                 echo json_encode([
-                    "success" => true,
-                    "message" => "Der Testanruf wurde gestartet."
+                    'success' => true,
+                    'message' => 'Der Testanruf wurde erfolgreich gestartet.'
                 ]);
 
                 exit;
         }
     }
-} catch (PDOException $e) {
-    error_log("Database Error (Vapi Webhook): " . $e->getMessage());
-    while (ob_get_level()) {
-        ob_end_clean();
-    }
-    http_response_code(500);
-    echo json_encode([
-        "success" => false,
-        "message" => "Ein interner Datenbankfehler ist aufgetreten."
-    ]);
-    exit;
-} catch (Exception $e) {
-    error_log("Server Error (Vapi Webhook): " . $e->getMessage());
-    while (ob_get_level()) {
-        ob_end_clean();
-    }
-    http_response_code(500);
-    echo json_encode([
-        "success" => false,
-        "message" => "Ein unerwarteter Serverfehler ist aufgetreten."
-    ]);
-    exit;
-}
 
 
-// ==================================================
-// VAPI TOOL CALLS
-// ==================================================
+    // ==================================================
+    // VAPI TOOL CALLS
+    // ==================================================
 
-function handleVapiToolCall($db, $data)
-{
-    while (ob_get_level()) {
-        ob_end_clean();
-    }
+    function handleVapiToolCall($db, $data)
+    {
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
 
-    $toolCalls = $data['message']['toolCalls']
-        ?? $data['message']['toolCallList']
-        ?? [];
+        $toolCalls = $data['message']['toolCalls']
+            ?? $data['message']['toolCallList']
+            ?? [];
 
-    $metadata = $data['message']['call']['metadata']
-        ?? $data['message']['metadata']
-        ?? [];
+        $metadata = $data['message']['call']['metadata']
+            ?? $data['message']['metadata']
+            ?? [];
 
-    $metadata = array_merge(
-        $data['message']['call']['assistantOverrides']['variableValues'] ?? [],
-        $metadata
-    );
+        $metadata = array_merge(
+            $data['message']['call']['assistantOverrides']['variableValues'] ?? [],
+            $metadata
+        );
 
-    $clientId = isset($metadata['clientId']) ? (int)$metadata['clientId'] : 0;
-    $callType = $metadata['callType'] ?? 'call_1';
+        $clientId = isset($metadata['clientId']) ? (int)$metadata['clientId'] : 0;
+        $callType = $metadata['callType'] ?? 'call_1';
 
-    $results = [];
-    $reason = 'Unwohlsein / Vorfall geäußert';
-    $notifyEmergency = false;
+        $results = [];
+        $reason = 'Unwohlsein / Vorfall geäußert';
+        $notifyEmergency = false;
 
-    foreach ($toolCalls as $toolCall) {
-        $toolCallId = $toolCall['id'] ?? null;
-        $functionName = $toolCall['function']['name'] ?? $toolCall['name'] ?? '';
+        //=====================================
+        // CASE: TEST CALL
+        //=====================================
+        $isTestCall = filter_var(
+            $metadata['testCall'] ?? false,
+            FILTER_VALIDATE_BOOLEAN
+        );
+        error_log(
+            "VAPI TOOL CALL MODE: "
+                . ($isTestCall ? 'TEST' : 'REGULAR')
+                . " | Metadata: "
+                . json_encode($metadata)
+        );
 
-        $rawArgs = $toolCall['function']['arguments']
-            ?? $toolCall['arguments']
-            ?? '{}';
-        $args = is_array($rawArgs) ? $rawArgs : (json_decode($rawArgs, true) ?: []);
+        foreach ($toolCalls as $toolCall) {
+            $toolCallId = $toolCall['id'] ?? null;
+            $functionName = $toolCall['function']['name'] ?? $toolCall['name'] ?? '';
 
-        // --------------------------------------------------
-        // 1. BESCHWERDE (WIE KOPFSCHMERZEN) SOFORT SPEICHERN
-        // --------------------------------------------------
-        if ($functionName === 'reportIncident') {
-            $reason = trim((string)($args['reason'] ?? 'Unwohlsein'));
-            $severity = strtolower(trim((string)($args['severity'] ?? 'mild')));
-            $isSevere = ($severity === 'severe');
+            $rawArgs = $toolCall['function']['arguments']
+                ?? $toolCall['arguments']
+                ?? '{}';
+            $args = is_array($rawArgs) ? $rawArgs : (json_decode($rawArgs, true) ?: []);
+            // --------------------------------------------------
+            // TESTANRUF: NUR SIMULATION, KEINE ECHTEN AKTIONEN
+            // --------------------------------------------------
+            if ($isTestCall) {
 
-            if ($clientId > 0) {
-                try {
-                    $statusLabel = $isSevere
-                        ? "Schwerer Vorfall: $reason"
-                        : "Beschwerde (Kopfschmerzen o.ä.): $reason";
+                if ($functionName === 'reportIncident') {
 
-                    $stmt = $db->prepare("
+                    $reason = trim((string)($args['reason'] ?? 'Unwohlsein'));
+                    $severity = strtolower(trim((string)($args['severity'] ?? 'mild')));
+
+                    error_log(
+                        "TEST CALL: Beschwerde simuliert | Severity: $severity | Grund: $reason"
+                    );
+
+                    $results[] = [
+                        'toolCallId' => $toolCallId,
+                        'result' => 'TESTSIMULATION: Die Beschwerde wurde ausschließlich für die Testauswertung erfasst. Es wurden KEINE Notfallkontakte benachrichtigt. Sage dem Gesprächspartner ausdrücklich, dass die Notfallbenachrichtigung nur simuliert wird. Bei akuten oder lebensbedrohlichen Symptomen sofort auf die 112 hinweisen.'
+                    ];
+
+                    continue;
+                }
+
+                if ($functionName === 'confirmMedication') {
+
+                    $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
+
+                    error_log(
+                        "TEST CALL: Medikamentenabfrage simuliert: $answer"
+                    );
+
+                    $results[] = [
+                        'toolCallId' => $toolCallId,
+                        'result' => 'TESTSIMULATION: Die Medikamentenabfrage wurde erfasst. Stelle jetzt zwingend die Frage: Haben Sie heute schon ausreichend getrunken? Warte auf die Antwort und rufe anschließend confirmHydration auf. Beende das Gespräch noch nicht.'
+                    ];
+
+                    continue;
+                }
+
+                if ($functionName === 'confirmHydration') {
+
+                    $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
+
+                    error_log(
+                        "TEST CALL: Trinkmengenabfrage simuliert: $answer"
+                    );
+
+                    $results[] = [
+                        'toolCallId' => $toolCallId,
+                        'result' => 'TESTSIMULATION: Die Trinkmengenabfrage wurde erfolgreich erfasst. Beide Pflichtabfragen sind abgeschlossen. Du kannst das Gespräch jetzt freundlich mit Auf Wiederhören beenden.'
+                    ];
+
+                    continue;
+                }
+
+                continue;
+            }
+
+            // --------------------------------------------------
+            // 1. BESCHWERDE (WIE KOPFSCHMERZEN) SOFORT SPEICHERN
+            // --------------------------------------------------
+            if ($functionName === 'reportIncident') {
+                $reason = trim((string)($args['reason'] ?? 'Unwohlsein'));
+                $severity = strtolower(trim((string)($args['severity'] ?? 'mild')));
+                $isSevere = ($severity === 'severe');
+
+                if ($clientId > 0) {
+                    try {
+                        $statusLabel = $isSevere
+                            ? "Schwerer Vorfall: $reason"
+                            : "Beschwerde (Kopfschmerzen o.ä.): $reason";
+
+                        $stmt = $db->prepare("
                         UPDATE call_status
                         SET status = 'incident_reported',
                             summary = ?
@@ -300,40 +380,40 @@ function handleVapiToolCall($db, $data)
                         ORDER BY id DESC
                         LIMIT 1
                     ");
-                    $stmt->execute([
-                        $statusLabel,
-                        $clientId,
-                        $callType
-                    ]);
+                        $stmt->execute([
+                            $statusLabel,
+                            $clientId,
+                            $callType
+                        ]);
 
-                    logClientIncident($db, $clientId, "[$severity] $reason");
+                        logClientIncident($db, $clientId, "[$severity] $reason");
 
-                    $notifyEmergency = true;
-                } catch (Exception $e) {
-                    error_log("DB ERROR (reportIncident): " . $e->getMessage());
+                        $notifyEmergency = true;
+                    } catch (Exception $e) {
+                        error_log("DB ERROR (reportIncident): " . $e->getMessage());
+                    }
                 }
+
+                if ($isSevere) {
+                    $msg = 'Beschwerde und schwere Symptome erfasst; Notfallkontakte werden automatisch benachrichtigt. Sage verbindlich: "Das klingt ernst. Ich kontaktiere Ihre Notfallkontakte. Bei akuten oder lebensbedrohlichen Symptomen wählen Sie bitte sofort eins eins zwei." Frage nicht, ob Kontakte benachrichtigt werden sollen. Verzögere bei akuten Gefahrzeichen keine Notfallmaßnahmen. Führe danach das Gespräch angemessen weiter und stelle die Pflichtfragen zu Medikamenten und Trinkmenge.';
+                } else {
+                    $msg = 'Beschwerde erfasst; Notfallkontakte werden automatisch benachrichtigt. Sage verbindlich: "Ich kontaktiere Ihre Notfallkontakte." Frage niemals, ob sie benachrichtigt werden sollen. Stelle kurze gezielte Rückfragen zu Beginn, Verlauf, Stärke und weiteren Symptomen, sofern dies die Hilfe nicht verzögert. Die Medikamentenabfrage und Trinkfrage bleiben Pflicht und dürfen nicht übersprungen werden.';
+                }
+
+                $results[] = [
+                    'toolCallId' => $toolCallId,
+                    'result' => $msg
+                ];
             }
 
-            if ($isSevere) {
-                $msg = 'Beschwerde und schwere Symptome erfasst; Notfallkontakte werden automatisch benachrichtigt. Sage verbindlich: "Das klingt ernst. Ich kontaktiere Ihre Notfallkontakte. Bei akuten oder lebensbedrohlichen Symptomen wählen Sie bitte sofort eins eins zwei." Frage nicht, ob Kontakte benachrichtigt werden sollen. Verzögere bei akuten Gefahrzeichen keine Notfallmaßnahmen. Führe danach das Gespräch angemessen weiter und stelle die Pflichtfragen zu Medikamenten und Trinkmenge.';
-            } else {
-                $msg = 'Beschwerde erfasst; Notfallkontakte werden automatisch benachrichtigt. Sage verbindlich: "Ich kontaktiere Ihre Notfallkontakte." Frage niemals, ob sie benachrichtigt werden sollen. Stelle kurze gezielte Rückfragen zu Beginn, Verlauf, Stärke und weiteren Symptomen, sofern dies die Hilfe nicht verzögert. Die Medikamentenabfrage und Trinkfrage bleiben Pflicht und dürfen nicht übersprungen werden.';
-            }
+            // --------------------------------------------------
+            // 3. MEDIKATION DOKUMENTIEREN
+            // --------------------------------------------------
+            if ($functionName === 'confirmMedication') {
+                $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
 
-            $results[] = [
-                'toolCallId' => $toolCallId,
-                'result' => $msg
-            ];
-        }
-
-        // --------------------------------------------------
-        // 3. MEDIKATION DOKUMENTIEREN
-        // --------------------------------------------------
-        if ($functionName === 'confirmMedication') {
-            $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
-
-            if ($clientId > 0) {
-                $stmt = $db->prepare("
+                if ($clientId > 0) {
+                    $stmt = $db->prepare("
                     UPDATE call_status
                     SET medication_checked = 1,
                         medication_response = ?,
@@ -343,23 +423,23 @@ function handleVapiToolCall($db, $data)
                     ORDER BY id DESC
                     LIMIT 1
                 ");
-                $stmt->execute([$answer, $answer, $clientId, $callType]);
+                    $stmt->execute([$answer, $answer, $clientId, $callType]);
+                }
+
+                $results[] = [
+                    'toolCallId' => $toolCallId,
+                    'result' => 'Medikamentenabfrage dokumentiert. Der Anruf darf noch NICHT beendet werden und der Status darf noch NICHT auf completed gesetzt werden. Frage jetzt zwingend: "Haben Sie heute schon ausreichend getrunken?" Erfasse die Antwort und rufe danach confirmHydration auf.'
+                ];
             }
 
-            $results[] = [
-                'toolCallId' => $toolCallId,
-                'result' => 'Medikamentenabfrage dokumentiert. Der Anruf darf noch NICHT beendet werden und der Status darf noch NICHT auf completed gesetzt werden. Frage jetzt zwingend: "Haben Sie heute schon ausreichend getrunken?" Erfasse die Antwort und rufe danach confirmHydration auf.'
-            ];
-        }
-
-        // --------------------------------------------------
-        // 4. WOHLBEFINDEN & ABSCHLUSS
-        // --------------------------------------------------
-        if ($functionName === 'confirmHydration') {
-            $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
-            $medicationGatePassed = false;
-            if ($clientId > 0) {
-                $upd = $db->prepare("
+            // --------------------------------------------------
+            // 4. WOHLBEFINDEN & ABSCHLUSS
+            // --------------------------------------------------
+            if ($functionName === 'confirmHydration') {
+                $answer = trim((string)($args['response'] ?? 'Antwort erfasst'));
+                $medicationGatePassed = false;
+                if ($clientId > 0) {
+                    $upd = $db->prepare("
                     UPDATE call_status
                     SET status = 'completed',
                         summary = CONCAT(COALESCE(summary, ''), ' | Trinkfrage: ', ?)
@@ -369,78 +449,78 @@ function handleVapiToolCall($db, $data)
                     ORDER BY id DESC
                     LIMIT 1
                 ");
-                $upd->execute([$answer, $clientId, $callType]);
-                $medicationGatePassed = ($upd->rowCount() === 1);
-            }
-            $closingInstruction = 'Trinkfrage dokumentiert. Der reguläre Pflichtablauf ist abgeschlossen. Beende das Gespräch erst jetzt mit einem fallbezogenen, kurzen Abschluss. Verwende ausdrücklich die Worte "Auf Wiederhören", niemals "Auf Wiedersehen". Danach endCall.';
-            if ($medicationGatePassed && $clientId > 0) {
-                $checkSummary = $db->prepare("SELECT summary FROM call_status WHERE client_id = ? AND call_type = ? ORDER BY id DESC LIMIT 1");
-                $checkSummary->execute([$clientId, $callType]);
-                $latestSummary = (string)$checkSummary->fetchColumn();
-                if (stripos($latestSummary, 'Schwerer Vorfall') !== false) {
-                    $closingInstruction = 'Trinkfrage dokumentiert. Wenn keine akute Notfallmaßnahme mehr aussteht, schließe empathisch und fallbezogen ab, etwa: "Ich hoffe, dass Ihnen schnell geholfen wird. Bitte zögern Sie nicht, bei akuter Gefahr eins eins zwei zu wählen. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
-                } elseif (stripos($latestSummary, 'Beschwerde') !== false) {
-                    $closingInstruction = 'Trinkfrage dokumentiert. Schließe empathisch und fallbezogen ab, etwa: "Ich hoffe, dass es Ihnen schnell besser geht. Ihre Notfallkontakte werden informiert. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
-                } else {
-                    $closingInstruction = 'Trinkfrage dokumentiert. Schließe freundlich ab, etwa: "Vielen Dank für das Gespräch. Ich wünsche Ihnen einen angenehmen Tag. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                    $upd->execute([$answer, $clientId, $callType]);
+                    $medicationGatePassed = ($upd->rowCount() === 1);
                 }
+                $closingInstruction = 'Trinkfrage dokumentiert. Der reguläre Pflichtablauf ist abgeschlossen. Beende das Gespräch erst jetzt mit einem fallbezogenen, kurzen Abschluss. Verwende ausdrücklich die Worte "Auf Wiederhören", niemals "Auf Wiedersehen". Danach endCall.';
+                if ($medicationGatePassed && $clientId > 0) {
+                    $checkSummary = $db->prepare("SELECT summary FROM call_status WHERE client_id = ? AND call_type = ? ORDER BY id DESC LIMIT 1");
+                    $checkSummary->execute([$clientId, $callType]);
+                    $latestSummary = (string)$checkSummary->fetchColumn();
+                    if (stripos($latestSummary, 'Schwerer Vorfall') !== false) {
+                        $closingInstruction = 'Trinkfrage dokumentiert. Wenn keine akute Notfallmaßnahme mehr aussteht, schließe empathisch und fallbezogen ab, etwa: "Ich hoffe, dass Ihnen schnell geholfen wird. Bitte zögern Sie nicht, bei akuter Gefahr eins eins zwei zu wählen. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                    } elseif (stripos($latestSummary, 'Beschwerde') !== false) {
+                        $closingInstruction = 'Trinkfrage dokumentiert. Schließe empathisch und fallbezogen ab, etwa: "Ich hoffe, dass es Ihnen schnell besser geht. Ihre Notfallkontakte werden informiert. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                    } else {
+                        $closingInstruction = 'Trinkfrage dokumentiert. Schließe freundlich ab, etwa: "Vielen Dank für das Gespräch. Ich wünsche Ihnen einen angenehmen Tag. Auf Wiederhören." Verwende NICHT "Auf Wiedersehen". Danach endCall.';
+                    }
+                }
+
+                $results[] = [
+                    'toolCallId' => $toolCallId,
+                    'result' => $medicationGatePassed
+                        ? $closingInstruction
+                        : 'Die Medikamentenabfrage ist noch nicht serverseitig dokumentiert. Stelle zuerst zwingend die Medikamentenfrage und rufe confirmMedication auf. Beende den Anruf nicht.'
+                ];
             }
-
-            $results[] = [
-                'toolCallId' => $toolCallId,
-                'result' => $medicationGatePassed
-                    ? $closingInstruction
-                    : 'Die Medikamentenabfrage ist noch nicht serverseitig dokumentiert. Stelle zuerst zwingend die Medikamentenfrage und rufe confirmMedication auf. Beende den Anruf nicht.'
-            ];
         }
-    }
 
-    // Antwort sofort an Vapi senden
-    http_response_code(200);
-    header('Content-Type: application/json; charset=utf-8');
+        // Antwort sofort an Vapi senden
+        http_response_code(200);
+        header('Content-Type: application/json; charset=utf-8');
 
-    $jsonResponse = json_encode(['results' => $results]);
+        $jsonResponse = json_encode(['results' => $results]);
 
-    if (function_exists('fastcgi_finish_request')) {
-        echo $jsonResponse;
-        session_write_close();
-        fastcgi_finish_request();
-    } else {
-        header("Content-Length: " . strlen($jsonResponse));
-        header("Connection: close");
-        echo $jsonResponse;
-        flush();
-    }
-
-    if ($notifyEmergency && $clientId > 0) {
-        try {
-            notifyEmergencyContacts($db, $clientId, $reason);
-            error_log("SUCCESS: Emergency contacts notified in background for client $clientId");
-        } catch (Exception $e) {
-            error_log("NOTIFICATION ERROR: " . $e->getMessage());
+        if (function_exists('fastcgi_finish_request')) {
+            echo $jsonResponse;
+            session_write_close();
+            fastcgi_finish_request();
+        } else {
+            header("Content-Length: " . strlen($jsonResponse));
+            header("Connection: close");
+            echo $jsonResponse;
+            flush();
         }
+
+        if (!$isTestCall && $notifyEmergency && $clientId > 0) {
+            try {
+                notifyEmergencyContacts($db, $clientId, $reason);
+                error_log("SUCCESS: Emergency contacts notified in background for client $clientId");
+            } catch (Exception $e) {
+                error_log("NOTIFICATION ERROR: " . $e->getMessage());
+            }
+        }
+
+        exit;
     }
 
-    exit;
-}
 
+    // ==================================================
+    // ANRUF STARTEN
+    // ==================================================
 
-// ==================================================
-// ANRUF STARTEN
-// ==================================================
+    function executeCall(
+        $db,
+        $clientId,
+        $telType,
+        $cycle,
+        $callType = 'call_1'
+    ) {
+        error_log(
+            "CALL START [Versuch $cycle]: Client ID $clientId | Typ: $callType | Nummerntyp: $telType"
+        );
 
-function executeCall(
-    $db,
-    $clientId,
-    $telType,
-    $cycle,
-    $callType = 'call_1'
-) {
-    error_log(
-        "CALL START [Versuch $cycle]: Client ID $clientId | Typ: $callType | Nummerntyp: $telType"
-    );
-
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         SELECT
             title,
             firstname,
@@ -458,64 +538,64 @@ function executeCall(
           AND status = 'active'
     ");
 
-    $stmt->execute([$clientId]);
-    $client = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$clientId]);
+        $client = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$client) {
-        error_log("VAPI ERROR: Client ID $clientId nicht in Datenbank gefunden oder inaktiv.");
-        return;
-    }
-
-    $phone = ($telType === 'tel1')
-        ? ($client['tel1'] ?? '')
-        : ($client['tel2'] ?? '');
-
-    if (empty($phone)) {
-        error_log("VAPI ERROR: Keine Telefonnummer ($telType) für Client ID $clientId vorhanden.");
-        if ($telType === 'tel1') {
-            escalateCall($db, $clientId, $cycle, 'tel1', $callType);
+        if (!$client) {
+            error_log("VAPI ERROR: Client ID $clientId nicht in Datenbank gefunden oder inaktiv.");
+            return;
         }
-        return;
-    }
 
-    $phone = preg_replace('/[^0-9+]/', '', $phone);
-    if (strpos($phone, '0') === 0) {
-        $phone = '+49' . substr($phone, 1);
-    }
+        $phone = ($telType === 'tel1')
+            ? ($client['tel1'] ?? '')
+            : ($client['tel2'] ?? '');
 
-    $titlePrefix = !empty($client['title']) ? trim($client['title']) . ' ' : '';
-    $fullName = trim(($client['firstname'] ?? '') . ' ' . ($client['lastname'] ?? ''));
+        if (empty($phone)) {
+            error_log("VAPI ERROR: Keine Telefonnummer ($telType) für Client ID $clientId vorhanden.");
+            if ($telType === 'tel1') {
+                escalateCall($db, $clientId, $cycle, 'tel1', $callType);
+            }
+            return;
+        }
 
-    $currentMedication = '';
-    switch ($callType) {
-        case 'call_2':
-            $currentMedication = trim($client['medication_2'] ?? '');
-            break;
-        case 'call_3':
-            $currentMedication = trim($client['medication_3'] ?? '');
-            break;
-        case 'call_1':
-        default:
-            $currentMedication = trim($client['medication_1'] ?? '');
-            break;
-    }
+        $phone = preg_replace('/[^0-9+]/', '', $phone);
+        if (strpos($phone, '0') === 0) {
+            $phone = '+49' . substr($phone, 1);
+        }
 
-    $hasMedication = !empty($currentMedication);
-    $medicationBlock = $hasMedication
-        ? "MEDIKATION: In der Datenbank hinterlegt: '$currentMedication'. Frage verpflichtend, ob diese Medikamente heute genommen wurden, gegebenenfalls nach Menge und Zeitpunkt. Die Medikamentenabfrage muss auch bei Beschwerden durchgeführt und durch confirmMedication dokumentiert werden."
-        : "MEDIKATION: Keine Medikation hinterlegt. Frage trotzdem verpflichtend, ob heute Medikamente eingenommen wurden (wenn ja: welche, wie viel und wann; wenn nein, ebenfalls dokumentieren). Rufe confirmMedication auf.";
+        $titlePrefix = !empty($client['title']) ? trim($client['title']) . ' ' : '';
+        $fullName = trim(($client['firstname'] ?? '') . ' ' . ($client['lastname'] ?? ''));
 
-    $hour = (int)date('G');
-    if ($hour >= 18 && $hour < 24) {
-        $greeting = 'Guten Abend';
-    } elseif ($hour >= 5 && $hour < 12) {
-        $greeting = 'Guten Morgen';
-    } else {
-        $greeting = 'Guten Tag';
-    }
+        $currentMedication = '';
+        switch ($callType) {
+            case 'call_2':
+                $currentMedication = trim($client['medication_2'] ?? '');
+                break;
+            case 'call_3':
+                $currentMedication = trim($client['medication_3'] ?? '');
+                break;
+            case 'call_1':
+            default:
+                $currentMedication = trim($client['medication_1'] ?? '');
+                break;
+        }
+
+        $hasMedication = !empty($currentMedication);
+        $medicationBlock = $hasMedication
+            ? "MEDIKATION: In der Datenbank hinterlegt: '$currentMedication'. Frage verpflichtend, ob diese Medikamente heute genommen wurden, gegebenenfalls nach Menge und Zeitpunkt. Die Medikamentenabfrage muss auch bei Beschwerden durchgeführt und durch confirmMedication dokumentiert werden."
+            : "MEDIKATION: Keine Medikation hinterlegt. Frage trotzdem verpflichtend, ob heute Medikamente eingenommen wurden (wenn ja: welche, wie viel und wann; wenn nein, ebenfalls dokumentieren). Rufe confirmMedication auf.";
+
+        $hour = (int)date('G');
+        if ($hour >= 18 && $hour < 24) {
+            $greeting = 'Guten Abend';
+        } elseif ($hour >= 5 && $hour < 12) {
+            $greeting = 'Guten Morgen';
+        } else {
+            $greeting = 'Guten Tag';
+        }
 
 
-    $systemPrompt = <<<PROMPT
+        $systemPrompt = <<<PROMPT
 Du bist die telefonische Assistenz der Seniorenbetreuung von GiulianaCARE. Sprich kurz, empathisch und professionell.
 
 ABSOLUT VERBINDLICHE GESPRÄCHSREGELN:
@@ -615,143 +695,143 @@ WEITERE VERBINDLICHE REGELN:
 PROMPT;
 
 
-    $silentToolMessages = [
-        ['type' => 'request-start', 'content' => ''],
-        ['type' => 'request-response-delayed', 'content' => '']
-    ];
+        $silentToolMessages = [
+            ['type' => 'request-start', 'content' => ''],
+            ['type' => 'request-response-delayed', 'content' => '']
+        ];
 
-    $payload = [
-        'assistantId' => VAPI_ASSISTANT_ID,
-        'phoneNumberId' => VAPI_PHONE_ID,
+        $payload = [
+            'assistantId' => VAPI_ASSISTANT_ID,
+            'phoneNumberId' => VAPI_PHONE_ID,
 
-        'assistantOverrides' => [
-            'firstMessage' =>
-            $greeting . ' ' . $titlePrefix . $fullName
-                . ", hier ist die Assistenz von Dschuliana Kär. Ich wollte kurz fragen, ob bei Ihnen alles in Ordnung ist?",
+            'assistantOverrides' => [
+                'firstMessage' =>
+                $greeting . ' ' . $titlePrefix . $fullName
+                    . ", hier ist die Assistenz von Dschuliana Kär. Ich wollte kurz fragen, ob bei Ihnen alles in Ordnung ist?",
 
-            'transcriber' => [
-                'provider' => 'deepgram',
-                'model' => 'nova-2',
-                'language' => 'de',
-                'endpointing' => 150
-            ],
-            'startSpeakingPlan' => [
-                'waitSeconds' => 0.1,
-                'smartEndpointingEnabled' => true
-            ],
-            'responseDelaySeconds' => 0.1,
-            'backchannelingEnabled' => false,
-            'endCallPhrases' => [],
-            'endCallFunctionEnabled' => true,
+                'transcriber' => [
+                    'provider' => 'deepgram',
+                    'model' => 'nova-2',
+                    'language' => 'de',
+                    'endpointing' => 150
+                ],
+                'startSpeakingPlan' => [
+                    'waitSeconds' => 0.1,
+                    'smartEndpointingEnabled' => true
+                ],
+                'responseDelaySeconds' => 0.1,
+                'backchannelingEnabled' => false,
+                'endCallPhrases' => [],
+                'endCallFunctionEnabled' => true,
 
-            'model' => [
-                'provider' => 'azure-openai',
-                'model' => 'gpt-5.4-mini',
-                'temperature' => 0.0,
-                'maxTokens' => 150,
+                'model' => [
+                    'provider' => 'azure-openai',
+                    'model' => 'gpt-5.4-mini',
+                    'temperature' => 0.0,
+                    'maxTokens' => 150,
 
-                'messages' => [
-                    [
-                        'role' => 'system',
-                        'content' => $systemPrompt
+                    'messages' => [
+                        [
+                            'role' => 'system',
+                            'content' => $systemPrompt
+                        ]
+                    ],
+
+                    'tools' => [
+                        ['type' => 'endCall'],
+                        [
+                            'type' => 'function',
+                            'messages' => $silentToolMessages,
+                            'function' => [
+                                'name' => 'reportIncident',
+                                'description' => 'SOFORT aufrufen bei Kopfschmerzen, Schmerzen, Schwindel oder Unwohlsein.',
+                                'parameters' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'reason' => [
+                                            'type' => 'string',
+                                            'description' => 'Die genaue Beschwerde.'
+                                        ],
+                                        'severity' => [
+                                            'type' => 'string',
+                                            'enum' => ['mild', 'severe'],
+                                            'description' => '"severe" bei schweren Notfällen, "mild" bei Kopfschmerzen/Unwohlsein.'
+                                        ]
+                                    ],
+                                    'required' => ['reason', 'severity']
+                                ]
+                            ],
+                            'async' => false
+                        ],
+                        [
+                            'type' => 'function',
+                            'messages' => $silentToolMessages,
+                            'function' => [
+                                'name' => 'confirmMedication',
+                                'description' => 'Pflichttool nach der Medikamentenabfrage bei jedem Anruf. Danach muss die Trinkfrage gestellt werden.',
+                                'parameters' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'response' => ['type' => 'string'],
+                                        'wellbeing_confirmed' => ['type' => 'boolean']
+                                    ],
+                                    'required' => ['response']
+                                ]
+                            ],
+                            'async' => false
+                        ],
+                        [
+                            'type' => 'function',
+                            'messages' => $silentToolMessages,
+                            'function' => [
+                                'name' => 'confirmHydration',
+                                'description' => 'Pflichttool nach der Frage, ob heute ausreichend getrunken wurde. Erst danach ist der reguläre Gesprächsabschluss erlaubt.',
+                                'parameters' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'response' => ['type' => 'string', 'description' => 'Antwort zur Trinkmenge bzw. zum heutigen Trinken.']
+                                    ],
+                                    'required' => ['response']
+                                ]
+                            ],
+                            'async' => false
+                        ]
                     ]
                 ],
 
-                'tools' => [
-                    ['type' => 'endCall'],
-                    [
-                        'type' => 'function',
-                        'messages' => $silentToolMessages,
-                        'function' => [
-                            'name' => 'reportIncident',
-                            'description' => 'SOFORT aufrufen bei Kopfschmerzen, Schmerzen, Schwindel oder Unwohlsein.',
-                            'parameters' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'reason' => [
-                                        'type' => 'string',
-                                        'description' => 'Die genaue Beschwerde.'
-                                    ],
-                                    'severity' => [
-                                        'type' => 'string',
-                                        'enum' => ['mild', 'severe'],
-                                        'description' => '"severe" bei schweren Notfällen, "mild" bei Kopfschmerzen/Unwohlsein.'
-                                    ]
-                                ],
-                                'required' => ['reason', 'severity']
-                            ]
-                        ],
-                        'async' => false
-                    ],
-                    [
-                        'type' => 'function',
-                        'messages' => $silentToolMessages,
-                        'function' => [
-                            'name' => 'confirmMedication',
-                            'description' => 'Pflichttool nach der Medikamentenabfrage bei jedem Anruf. Danach muss die Trinkfrage gestellt werden.',
-                            'parameters' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'response' => ['type' => 'string'],
-                                    'wellbeing_confirmed' => ['type' => 'boolean']
-                                ],
-                                'required' => ['response']
-                            ]
-                        ],
-                        'async' => false
-                    ],
-                    [
-                        'type' => 'function',
-                        'messages' => $silentToolMessages,
-                        'function' => [
-                            'name' => 'confirmHydration',
-                            'description' => 'Pflichttool nach der Frage, ob heute ausreichend getrunken wurde. Erst danach ist der reguläre Gesprächsabschluss erlaubt.',
-                            'parameters' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'response' => ['type' => 'string', 'description' => 'Antwort zur Trinkmenge bzw. zum heutigen Trinken.']
-                                ],
-                                'required' => ['response']
-                            ]
-                        ],
-                        'async' => false
-                    ]
+                'variableValues' => [
+                    'clientId' => (string)$clientId,
+                    'cycle' => (string)$cycle,
+                    'telType' => $telType,
+                    'callType' => $callType
                 ]
             ],
 
-            'variableValues' => [
+            'customer' => ['number' => $phone],
+            'metadata' => [
                 'clientId' => (string)$clientId,
                 'cycle' => (string)$cycle,
                 'telType' => $telType,
                 'callType' => $callType
             ]
-        ],
+        ];
 
-        'customer' => ['number' => $phone],
-        'metadata' => [
-            'clientId' => (string)$clientId,
-            'cycle' => (string)$cycle,
-            'telType' => $telType,
-            'callType' => $callType
-        ]
-    ];
+        $ch = curl_init('https://api.vapi.ai/call/phone');
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
+            'Content-Type: application/json'
+        ]);
 
-    $ch = curl_init('https://api.vapi.ai/call/phone');
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
-        'Content-Type: application/json'
-    ]);
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
+        curl_close($ch);
 
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
-    curl_close($ch);
-
-    if ($httpCode === 201) {
-        $updateStmt = $db->prepare("
+        if ($httpCode === 201) {
+            $updateStmt = $db->prepare("
             UPDATE call_status
             SET last_tel_used = ?,
                 attempt_cycle = ?,
@@ -762,25 +842,25 @@ PROMPT;
             ORDER BY id DESC
             LIMIT 1
         ");
-        $updateStmt->execute([$telType, $cycle, $clientId, $callType]);
-    } else {
-        $maskedPhone = substr($phone, 0, 5) . '******' . substr($phone, -2);
-        error_log("VAPI CRITICAL ERROR [Client ID: $clientId | Tel: $maskedPhone]: HTTP $httpCode | cURL Err: $curlError | Response: $response");
-        escalateCall($db, $clientId, $cycle, $telType, $callType);
+            $updateStmt->execute([$telType, $cycle, $clientId, $callType]);
+        } else {
+            $maskedPhone = substr($phone, 0, 5) . '******' . substr($phone, -2);
+            error_log("VAPI CRITICAL ERROR [Client ID: $clientId | Tel: $maskedPhone]: HTTP $httpCode | cURL Err: $curlError | Response: $response");
+            escalateCall($db, $clientId, $cycle, $telType, $callType);
+        }
     }
-}
 
 
-// ==================================================
-// NOTFALL PROTOKOLLIEREN
-// ==================================================
+    // ==================================================
+    // NOTFALL PROTOKOLLIEREN
+    // ==================================================
 
-function logClientIncident(
-    PDO $db,
-    int $clientId,
-    string $reason
-): void {
-    $stmt = $db->prepare("
+    function logClientIncident(
+        PDO $db,
+        int $clientId,
+        string $reason
+    ): void {
+        $stmt = $db->prepare("
         INSERT INTO client_incidents (
             client_id,
             reason,
@@ -789,53 +869,53 @@ function logClientIncident(
         VALUES (?, ?, NOW())
     ");
 
-    $stmt->execute([
-        $clientId,
-        $reason
-    ]);
-}
-
-
-// ==================================================
-// VAPI ABSCHLUSS-WEBHOOK
-// ==================================================
-
-function handleVapiWebhook($db, $data)
-{
-    $message = $data['message'] ?? [];
-
-    $endedReason = $message['endedReason']
-        ?? $message['call']['endedReason']
-        ?? '';
-
-    $summary = $message['analysis']['summary'] ?? '';
-    $transcript = $message['transcript'] ?? '';
-
-    if (!is_string($transcript)) {
-        $transcript = '';
+        $stmt->execute([
+            $clientId,
+            $reason
+        ]);
     }
 
-    $metadata = $message['call']['metadata']
-        ?? $message['metadata']
-        ?? $data['metadata']
-        ?? [];
 
-    $metadata = array_merge(
-        $message['call']['assistantOverrides']['variableValues'] ?? [],
-        $metadata
-    );
+    // ==================================================
+    // VAPI ABSCHLUSS-WEBHOOK
+    // ==================================================
 
-    $clientId = isset($metadata['clientId']) ? (int)$metadata['clientId'] : null;
-    $cycle = isset($metadata['cycle']) ? (int)$metadata['cycle'] : 1;
-    $telType = $metadata['telType'] ?? 'tel1';
-    $callType = $metadata['callType'] ?? 'call_1';
+    function handleVapiWebhook($db, $data)
+    {
+        $message = $data['message'] ?? [];
 
-    if (!$clientId) {
-        error_log("VAPI WEBHOOK ERROR: Konnte Client ID nicht auslesen!");
-        return;
-    }
+        $endedReason = $message['endedReason']
+            ?? $message['call']['endedReason']
+            ?? '';
 
-    $stmt = $db->prepare("
+        $summary = $message['analysis']['summary'] ?? '';
+        $transcript = $message['transcript'] ?? '';
+
+        if (!is_string($transcript)) {
+            $transcript = '';
+        }
+
+        $metadata = $message['call']['metadata']
+            ?? $message['metadata']
+            ?? $data['metadata']
+            ?? [];
+
+        $metadata = array_merge(
+            $message['call']['assistantOverrides']['variableValues'] ?? [],
+            $metadata
+        );
+
+        $clientId = isset($metadata['clientId']) ? (int)$metadata['clientId'] : null;
+        $cycle = isset($metadata['cycle']) ? (int)$metadata['cycle'] : 1;
+        $telType = $metadata['telType'] ?? 'tel1';
+        $callType = $metadata['callType'] ?? 'call_1';
+
+        if (!$clientId) {
+            error_log("VAPI WEBHOOK ERROR: Konnte Client ID nicht auslesen!");
+            return;
+        }
+
+        $stmt = $db->prepare("
         SELECT
             id,
             status,
@@ -852,95 +932,95 @@ function handleVapiWebhook($db, $data)
         LIMIT 1
     ");
 
-    $stmt->execute([
-        $clientId,
-        $callType,
-        $cycle,
-        $telType
-    ]);
+        $stmt->execute([
+            $clientId,
+            $callType,
+            $cycle,
+            $telType
+        ]);
 
-    $state = $stmt->fetch(PDO::FETCH_ASSOC);
+        $state = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (
-        !$state
-        || $state['status'] !== 'calling'
-        || (int)$state['attempt_cycle'] !== $cycle
-        || $state['last_tel_used'] !== $telType
-        || $state['call_type'] !== $callType
-    ) {
-        error_log(
-            "VAPI WEBHOOK IGNORIERT: Client $clientId, Zyklus $cycle, $telType, Status/Versuch nicht mehr aktuell."
+        if (
+            !$state
+            || $state['status'] !== 'calling'
+            || (int)$state['attempt_cycle'] !== $cycle
+            || $state['last_tel_used'] !== $telType
+            || $state['call_type'] !== $callType
+        ) {
+            error_log(
+                "VAPI WEBHOOK IGNORIERT: Client $clientId, Zyklus $cycle, $telType, Status/Versuch nicht mehr aktuell."
+            );
+            return;
+        }
+
+        $failedReasons = [
+            'customer-did-not-answer',
+            'voicemail',
+            'phone-call-provider-closed-call',
+            'pipeline-error-twilio-execution-failed'
+        ];
+
+        $isVoicemail = false;
+        $voicemailKeywords = [
+            'voicemail',
+            'anrufbeantworter',
+            'sprachbox',
+            'piepton'
+        ];
+
+        $isUnreachableAnnouncement = (bool)preg_match(
+            '/(?:^|[\s.!?])die angerufene person ist nicht erreichbar[.!?]?/iu',
+            $transcript
         );
-        return;
-    }
 
-    $failedReasons = [
-        'customer-did-not-answer',
-        'voicemail',
-        'phone-call-provider-closed-call',
-        'pipeline-error-twilio-execution-failed'
-    ];
+        $conversationMessages = $message['artifact']['messages']
+            ?? $message['messages']
+            ?? [];
 
-    $isVoicemail = false;
-    $voicemailKeywords = [
-        'voicemail',
-        'anrufbeantworter',
-        'sprachbox',
-        'piepton'
-    ];
+        if (!$isUnreachableAnnouncement && is_array($conversationMessages)) {
+            foreach ($conversationMessages as $entry) {
+                if (!is_array($entry) || ($entry['role'] ?? '') !== 'user') {
+                    continue;
+                }
 
-    $isUnreachableAnnouncement = (bool)preg_match(
-        '/(?:^|[\s.!?])die angerufene person ist nicht erreichbar[.!?]?/iu',
-        $transcript
-    );
+                $spoken = trim((string)($entry['message'] ?? $entry['content'] ?? ''));
 
-    $conversationMessages = $message['artifact']['messages']
-        ?? $message['messages']
-        ?? [];
-
-    if (!$isUnreachableAnnouncement && is_array($conversationMessages)) {
-        foreach ($conversationMessages as $entry) {
-            if (!is_array($entry) || ($entry['role'] ?? '') !== 'user') {
-                continue;
+                if (preg_match('/^die angerufene person ist nicht erreichbar[.!?]?$/iu', $spoken)) {
+                    $isUnreachableAnnouncement = true;
+                    break;
+                }
             }
+        }
 
-            $spoken = trim((string)($entry['message'] ?? $entry['content'] ?? ''));
-
-            if (preg_match('/^die angerufene person ist nicht erreichbar[.!?]?$/iu', $spoken)) {
-                $isUnreachableAnnouncement = true;
+        foreach ($voicemailKeywords as $keyword) {
+            if (
+                stripos($summary, $keyword) !== false
+                || stripos($transcript, $keyword) !== false
+            ) {
+                $isVoicemail = true;
                 break;
             }
         }
-    }
 
-    foreach ($voicemailKeywords as $keyword) {
         if (
-            stripos($summary, $keyword) !== false
-            || stripos($transcript, $keyword) !== false
+            in_array($endedReason, $failedReasons, true)
+            || $isVoicemail
+            || $isUnreachableAnnouncement
         ) {
-            $isVoicemail = true;
-            break;
-        }
-    }
+            error_log(
+                "VAPI INFO: Anruf nicht erreicht ($endedReason). Eskalation für Client ID $clientId ($telType, Cycle $cycle)..."
+            );
 
-    if (
-        in_array($endedReason, $failedReasons, true)
-        || $isVoicemail
-        || $isUnreachableAnnouncement
-    ) {
+            escalateCall($db, $clientId, $cycle, $telType, $callType);
+            return;
+        }
+
         error_log(
-            "VAPI INFO: Anruf nicht erreicht ($endedReason). Eskalation für Client ID $clientId ($telType, Cycle $cycle)..."
+            "VAPI UNKLARES GESPRÄCHSERGEBNIS: Client $clientId, endedReason=$endedReason. Keine automatische Nichterreichbarkeitseskalation."
         );
 
-        escalateCall($db, $clientId, $cycle, $telType, $callType);
-        return;
-    }
-
-    error_log(
-        "VAPI UNKLARES GESPRÄCHSERGEBNIS: Client $clientId, endedReason=$endedReason. Keine automatische Nichterreichbarkeitseskalation."
-    );
-
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         UPDATE call_status
         SET status = 'review_required',
             summary = ?
@@ -948,29 +1028,29 @@ function handleVapiWebhook($db, $data)
           AND status = 'calling'
     ");
 
-    $stmt->execute([
-        "Gesprächsausgang unklar: " . $summary,
-        $state['id']
-    ]);
-}
+        $stmt->execute([
+            "Gesprächsausgang unklar: " . $summary,
+            $state['id']
+        ]);
+    }
 
 
-// ==================================================
-// ESKALATION: TEL1 -> TEL2
-// ==================================================
+    // ==================================================
+    // ESKALATION: TEL1 -> TEL2
+    // ==================================================
 
-function escalateCall(
-    $db,
-    $clientId,
-    $cycle,
-    $telType,
-    $callType = 'call_1'
-) {
-    error_log(
-        "ESKALATION AUFGERUFEN: Client=$clientId | Cycle=$cycle | TelType=$telType | CallType=$callType"
-    );
+    function escalateCall(
+        $db,
+        $clientId,
+        $cycle,
+        $telType,
+        $callType = 'call_1'
+    ) {
+        error_log(
+            "ESKALATION AUFGERUFEN: Client=$clientId | Cycle=$cycle | TelType=$telType | CallType=$callType"
+        );
 
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         SELECT
             id,
             status,
@@ -987,27 +1067,27 @@ function escalateCall(
         LIMIT 1
     ");
 
-    $stmt->execute([
-        $clientId,
-        $callType,
-        $cycle,
-        $telType
-    ]);
+        $stmt->execute([
+            $clientId,
+            $callType,
+            $cycle,
+            $telType
+        ]);
 
-    $state = $stmt->fetch(PDO::FETCH_ASSOC);
+        $state = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (
-        !$state
-        || $state['status'] !== 'calling'
-        || (int)$state['attempt_cycle'] !== (int)$cycle
-        || $state['last_tel_used'] !== $telType
-        || $state['call_type'] !== $callType
-    ) {
-        error_log("ESKALATION ABGEBROCHEN: Vorgang nicht mehr aktuell für Client $clientId.");
-        return;
-    }
+        if (
+            !$state
+            || $state['status'] !== 'calling'
+            || (int)$state['attempt_cycle'] !== (int)$cycle
+            || $state['last_tel_used'] !== $telType
+            || $state['call_type'] !== $callType
+        ) {
+            error_log("ESKALATION ABGEBROCHEN: Vorgang nicht mehr aktuell für Client $clientId.");
+            return;
+        }
 
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         SELECT
             title,
             firstname,
@@ -1018,16 +1098,16 @@ function escalateCall(
         WHERE id = ?
     ");
 
-    $stmt->execute([$clientId]);
-    $client = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$clientId]);
+        $client = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$client) {
-        return;
-    }
+        if (!$client) {
+            return;
+        }
 
-    if ($telType === 'tel1') {
-        if (!empty($client['tel2'])) {
-            $lockStmt = $db->prepare("
+        if ($telType === 'tel1') {
+            if (!empty($client['tel2'])) {
+                $lockStmt = $db->prepare("
                 UPDATE call_status
                 SET last_tel_used = 'tel2'
                 WHERE id = ?
@@ -1037,37 +1117,37 @@ function escalateCall(
                   AND call_type = ?
             ");
 
-            $lockStmt->execute([
-                $state['id'],
-                $cycle,
-                $callType
-            ]);
+                $lockStmt->execute([
+                    $state['id'],
+                    $cycle,
+                    $callType
+                ]);
 
-            if ($lockStmt->rowCount() === 1) {
-                error_log("ESKALATION: Wechsel von tel1 zu tel2 für Client ID $clientId (Cycle $cycle)");
-                executeCall($db, $clientId, 'tel2', $cycle, $callType);
+                if ($lockStmt->rowCount() === 1) {
+                    error_log("ESKALATION: Wechsel von tel1 zu tel2 für Client ID $clientId (Cycle $cycle)");
+                    executeCall($db, $clientId, 'tel2', $cycle, $callType);
+                }
+            } else {
+                handleFailedCycle($db, $clientId, $cycle, $callType);
             }
-        } else {
+        } elseif ($telType === 'tel2') {
             handleFailedCycle($db, $clientId, $cycle, $callType);
         }
-    } elseif ($telType === 'tel2') {
-        handleFailedCycle($db, $clientId, $cycle, $callType);
     }
-}
 
 
-// ==================================================
-// ZYKLUS FEHLGESCHLAGEN
-// ==================================================
+    // ==================================================
+    // ZYKLUS FEHLGESCHLAGEN
+    // ==================================================
 
-function handleFailedCycle(
-    $db,
-    $clientId,
-    $cycle,
-    $callType
-) {
-    if ((int)$cycle === 1) {
-        $stmt = $db->prepare("
+    function handleFailedCycle(
+        $db,
+        $clientId,
+        $cycle,
+        $callType
+    ) {
+        if ((int)$cycle === 1) {
+            $stmt = $db->prepare("
             UPDATE call_status
             SET status = 'retry_scheduled',
                 attempt_cycle = 2,
@@ -1080,13 +1160,13 @@ function handleFailedCycle(
             LIMIT 1
         ");
 
-        $stmt->execute([$clientId, $callType]);
+            $stmt->execute([$clientId, $callType]);
 
-        if ($stmt->rowCount() === 1) {
-            error_log("RETRY SCHEDULED: Klient ID $clientId für Retry (Versuch 2 in 15 Min) vorgemerkt.");
-        }
-    } else {
-        $stmt = $db->prepare("
+            if ($stmt->rowCount() === 1) {
+                error_log("RETRY SCHEDULED: Klient ID $clientId für Retry (Versuch 2 in 15 Min) vorgemerkt.");
+            }
+        } else {
+            $stmt = $db->prepare("
             UPDATE call_status
             SET status = 'failed',
                 summary = ?
@@ -1098,34 +1178,34 @@ function handleFailedCycle(
             LIMIT 1
         ");
 
-        $stmt->execute([
-            'Niemand erreicht nach 2 Zyklen (tel1 & tel2).',
-            $clientId,
-            $callType
-        ]);
+            $stmt->execute([
+                'Niemand erreicht nach 2 Zyklen (tel1 & tel2).',
+                $clientId,
+                $callType
+            ]);
 
-        if ($stmt->rowCount() === 1) {
-            notifyEmergencyContacts($db, $clientId, null);
-            error_log("CALL FAILED: Klient ID $clientId nach 2 Zyklen endgültig nicht erreicht. Notfallkontakte EINMALIG benachrichtigt.");
+            if ($stmt->rowCount() === 1) {
+                notifyEmergencyContacts($db, $clientId, null);
+                error_log("CALL FAILED: Klient ID $clientId nach 2 Zyklen endgültig nicht erreicht. Notfallkontakte EINMALIG benachrichtigt.");
+            }
         }
     }
-}
 
 
-// ==================================================
-// NOTFALLKONTAKTE BENACHRICHTIGEN
-// ==================================================
+    // ==================================================
+    // NOTFALLKONTAKTE BENACHRICHTIGEN
+    // ==================================================
 
-function notifyEmergencyContacts(
-    PDO $db,
-    int $clientId,
-    ?string $customReason = null
-): void {
-    if ($clientId <= 0) {
-        return;
-    }
+    function notifyEmergencyContacts(
+        PDO $db,
+        int $clientId,
+        ?string $customReason = null
+    ): void {
+        if ($clientId <= 0) {
+            return;
+        }
 
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         SELECT
             lastname,
             firstname,
@@ -1135,20 +1215,20 @@ function notifyEmergencyContacts(
         WHERE id = ?
     ");
 
-    $stmt->execute([$clientId]);
-    $client = $stmt->fetch(PDO::FETCH_ASSOC);
+        $stmt->execute([$clientId]);
+        $client = $stmt->fetch(PDO::FETCH_ASSOC);
 
-    if (!$client) {
-        return;
-    }
+        if (!$client) {
+            return;
+        }
 
-    $clientName = trim(
-        ($client['title'] ?? '') . ' ' . $client['firstname'] . ' ' . $client['lastname']
-    );
+        $clientName = trim(
+            ($client['title'] ?? '') . ' ' . $client['firstname'] . ' ' . $client['lastname']
+        );
 
-    $smsEnabled = !empty($client['sms_status']);
+        $smsEnabled = !empty($client['sms_status']);
 
-    $stmtContacts = $db->prepare("
+        $stmtContacts = $db->prepare("
         SELECT
             lastname,
             firstname,
@@ -1158,98 +1238,98 @@ function notifyEmergencyContacts(
         WHERE client_id = ?
     ");
 
-    $stmtContacts->execute([$clientId]);
-    $contacts = $stmtContacts->fetchAll(PDO::FETCH_ASSOC);
+        $stmtContacts->execute([$clientId]);
+        $contacts = $stmtContacts->fetchAll(PDO::FETCH_ASSOC);
 
-    if (empty($contacts)) {
-        return;
-    }
-
-    $subject = "NOTFALL-ALARM: $clientName benötigt Hilfe!";
-
-    $messageText = $customReason
-        ? "giulianaCARE Warnung: $clientName hat im Telefonat angegeben, dass es ihm/ihr nicht gut geht.\n\nSymptome/Grund: $customReason\n\nBitte werden Sie umgehend aktiv!"
-        : "giulianaCARE Warnung: $clientName konnte nach automatischen Anrufversuchen nicht erreicht werden. Bitte werden Sie umgehend aktiv!";
-
-    foreach ($contacts as $contact) {
-        if (!empty($contact['email'])) {
-            $headers = [
-                'From' => 'info@giuliana-care.de',
-                'Reply-To' => 'info@giuliana-care.de',
-                'Content-Type' => 'text/plain; charset=UTF-8',
-                'X-Mailer' => 'PHP/' . phpversion()
-            ];
-
-            mail($contact['email'], $subject, $messageText, $headers);
+        if (empty($contacts)) {
+            return;
         }
 
-        if ($smsEnabled && !empty($contact['tel1'])) {
-            sendSmsNotification($contact['tel1'], $messageText);
+        $subject = "NOTFALL-ALARM: $clientName benötigt Hilfe!";
+
+        $messageText = $customReason
+            ? "giulianaCARE Warnung: $clientName hat im Telefonat angegeben, dass es ihm/ihr nicht gut geht.\n\nSymptome/Grund: $customReason\n\nBitte werden Sie umgehend aktiv!"
+            : "giulianaCARE Warnung: $clientName konnte nach automatischen Anrufversuchen nicht erreicht werden. Bitte werden Sie umgehend aktiv!";
+
+        foreach ($contacts as $contact) {
+            if (!empty($contact['email'])) {
+                $headers = [
+                    'From' => 'info@giuliana-care.de',
+                    'Reply-To' => 'info@giuliana-care.de',
+                    'Content-Type' => 'text/plain; charset=UTF-8',
+                    'X-Mailer' => 'PHP/' . phpversion()
+                ];
+
+                mail($contact['email'], $subject, $messageText, $headers);
+            }
+
+            if ($smsEnabled && !empty($contact['tel1'])) {
+                sendSmsNotification($contact['tel1'], $messageText);
+            }
         }
     }
-}
 
 
-// ==================================================
-// SMS BENACHRICHTIGUNG
-// ==================================================
+    // ==================================================
+    // SMS BENACHRICHTIGUNG
+    // ==================================================
 
-function sendSmsNotification(
-    string $phoneNumber,
-    string $message
-): void {
-    if (
-        !defined('TWILIO_ACCOUNT_SID')
-        || !defined('TWILIO_AUTH_TOKEN')
-        || !defined('TWILIO_PHONE_NUMBER')
+    function sendSmsNotification(
+        string $phoneNumber,
+        string $message
+    ): void {
+        if (
+            !defined('TWILIO_ACCOUNT_SID')
+            || !defined('TWILIO_AUTH_TOKEN')
+            || !defined('TWILIO_PHONE_NUMBER')
+        ) {
+            return;
+        }
+
+        $url = "https://api.twilio.com/2010-04-01/Accounts/" . TWILIO_ACCOUNT_SID . "/Messages.json";
+
+        $postData = [
+            'From' => TWILIO_PHONE_NUMBER,
+            'To' => $phoneNumber,
+            'Body' => $message
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
+        curl_setopt($ch, CURLOPT_USERPWD, TWILIO_ACCOUNT_SID . ':' . TWILIO_AUTH_TOKEN);
+        curl_exec($ch);
+        curl_close($ch);
+    }
+
+
+    // ==================================================
+    // ANRUFSTATUS INITIALISIEREN
+    // ==================================================
+
+    function initializeCallStatus(
+        $db,
+        $clientId,
+        $callType = 'call_1'
     ) {
-        return;
-    }
+        $column = [
+            'call_1' => 'medication_1',
+            'call_2' => 'medication_2',
+            'call_3' => 'medication_3'
+        ][$callType] ?? 'medication_1';
 
-    $url = "https://api.twilio.com/2010-04-01/Accounts/" . TWILIO_ACCOUNT_SID . "/Messages.json";
-
-    $postData = [
-        'From' => TWILIO_PHONE_NUMBER,
-        'To' => $phoneNumber,
-        'Body' => $message
-    ];
-
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($postData));
-    curl_setopt($ch, CURLOPT_USERPWD, TWILIO_ACCOUNT_SID . ':' . TWILIO_AUTH_TOKEN);
-    curl_exec($ch);
-    curl_close($ch);
-}
-
-
-// ==================================================
-// ANRUFSTATUS INITIALISIEREN
-// ==================================================
-
-function initializeCallStatus(
-    $db,
-    $clientId,
-    $callType = 'call_1'
-) {
-    $column = [
-        'call_1' => 'medication_1',
-        'call_2' => 'medication_2',
-        'call_3' => 'medication_3'
-    ][$callType] ?? 'medication_1';
-
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         SELECT $column
         FROM clients
         WHERE id = ?
     ");
 
-    $stmt->execute([$clientId]);
+        $stmt->execute([$clientId]);
 
-    $medicationRequired = trim((string)$stmt->fetchColumn()) !== '' ? 1 : 0;
+        $medicationRequired = trim((string)$stmt->fetchColumn()) !== '' ? 1 : 0;
 
-    $stmt = $db->prepare("
+        $stmt = $db->prepare("
         INSERT INTO call_status (
             client_id,
             attempt_cycle,
@@ -1283,50 +1363,50 @@ function initializeCallStatus(
             medication_response = NULL
     ");
 
-    $stmt->execute([
+        $stmt->execute([
+            $clientId,
+            $callType,
+            $medicationRequired,
+            $callType,
+            $medicationRequired
+        ]);
+    }
+
+
+    // ==================================================
+    // STATUS AKTUALISIEREN
+    // ==================================================
+
+    function updateCallStatus(
+        $db,
         $clientId,
-        $callType,
-        $medicationRequired,
-        $callType,
-        $medicationRequired
-    ]);
-}
-
-
-// ==================================================
-// STATUS AKTUALISIEREN
-// ==================================================
-
-function updateCallStatus(
-    $db,
-    $clientId,
-    $status,
-    $summary
-) {
-    $stmt = $db->prepare("
+        $status,
+        $summary
+    ) {
+        $stmt = $db->prepare("
         UPDATE call_status
         SET status = ?,
             summary = ?
         WHERE client_id = ?
     ");
 
-    $stmt->execute([
-        $status,
-        $summary,
-        $clientId
-    ]);
-}
+        $stmt->execute([
+            $status,
+            $summary,
+            $clientId
+        ]);
+    }
 
 
-// ==================================================
-// DIREKTER TESTANRUF
-// ==================================================
+    // ==================================================
+    // DIREKTER TESTANRUF
+    // ==================================================
 
 
 
-function executeDirectTestCall($phone, $name, $medication, $email)
-{
-    $systemPrompt = <<<PROMPT
+    function executeDirectTestCall($phone, $name, $medication, $email, $testCallDbId)
+    {
+        $systemPrompt = <<<PROMPT
 Du bist die freundliche und empathische telefonische Assistenz von GiulianaCARE.
 
 WICHTIG:
@@ -1384,167 +1464,194 @@ Verwende niemals "Auf Wiedersehen".
 
 PROMPT;
 
-    $silentToolMessages = [
-        ['type' => 'request-start', 'content' => ''],
-        ['type' => 'request-response-delayed', 'content' => '']
-    ];
+        $silentToolMessages = [
+            ['type' => 'request-start', 'content' => ''],
+            ['type' => 'request-response-delayed', 'content' => '']
+        ];
 
-    $tools = [
-        ['type' => 'endCall'],
+        $tools = [
+            ['type' => 'endCall'],
 
-        [
-            'type' => 'function',
-            'messages' => $silentToolMessages,
-            'function' => [
-                'name' => 'reportIncident',
-                'description' => 'Bei Beschwerden oder Unwohlsein aufrufen.',
-                'parameters' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'reason' => ['type' => 'string'],
-                        'severity' => [
-                            'type' => 'string',
-                            'enum' => ['mild', 'severe']
-                        ]
-                    ],
-                    'required' => ['reason', 'severity']
-                ]
-            ],
-            'async' => false
-        ],
-
-        [
-            'type' => 'function',
-            'messages' => $silentToolMessages,
-            'function' => [
-                'name' => 'confirmMedication',
-                'description' => 'Nach abgeschlossener Medikamentenabfrage aufrufen.',
-                'parameters' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'response' => ['type' => 'string'],
-                        'wellbeing_confirmed' => ['type' => 'boolean']
-                    ],
-                    'required' => ['response']
-                ]
-            ],
-            'async' => false
-        ],
-
-        [
-            'type' => 'function',
-            'messages' => $silentToolMessages,
-            'function' => [
-                'name' => 'confirmHydration',
-                'description' => 'Nach abgeschlossener Trinkmengenabfrage aufrufen.',
-                'parameters' => [
-                    'type' => 'object',
-                    'properties' => [
-                        'response' => ['type' => 'string']
-                    ],
-                    'required' => ['response']
-                ]
-            ],
-            'async' => false
-        ]
-    ];
-
-    $payload = [
-        'assistantId' => VAPI_ASSISTANT_ID,
-        'phoneNumberId' => VAPI_PHONE_ID,
-
-        'assistantOverrides' => [
-            'firstMessage' =>
-            "Guten Tag! Hier ist GiulianaCARE. "
-                . "Dies ist ein Testanruf unserer Telefonbetreuung. "
-                . "In diesem Gespräch werden keine echten Notfallkontakte benachrichtigt. "
-                . "Wir simulieren den Ablauf. Wie geht es Ihnen heute?",
-
-            'transcriber' => [
-                'provider' => 'deepgram',
-                'model' => 'nova-2',
-                'language' => 'de',
-                'endpointing' => 150
-            ],
-
-            'startSpeakingPlan' => [
-                'waitSeconds' => 0.1,
-                'smartEndpointingEnabled' => true
-            ],
-
-            'responseDelaySeconds' => 0.1,
-            'backchannelingEnabled' => false,
-            'endCallPhrases' => [],
-            'endCallFunctionEnabled' => true,
-
-            'model' => [
-                'provider' => 'azure-openai',
-                'model' => 'gpt-5.4-mini',
-                'temperature' => 0.0,
-                'maxTokens' => 250,
-
-                'messages' => [
-                    [
-                        'role' => 'system',
-                        'content' => $systemPrompt
+            [
+                'type' => 'function',
+                'messages' => $silentToolMessages,
+                'function' => [
+                    'name' => 'reportIncident',
+                    'description' => 'Bei Beschwerden oder Unwohlsein aufrufen.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'reason' => ['type' => 'string'],
+                            'severity' => [
+                                'type' => 'string',
+                                'enum' => ['mild', 'severe']
+                            ]
+                        ],
+                        'required' => ['reason', 'severity']
                     ]
                 ],
-
-                'tools' => $tools
+                'async' => false
             ],
 
-            'variableValues' => [
-                'testCall' => 'true',
+            [
+                'type' => 'function',
+                'messages' => $silentToolMessages,
+                'function' => [
+                    'name' => 'confirmMedication',
+                    'description' => 'Nach abgeschlossener Medikamentenabfrage aufrufen.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'response' => ['type' => 'string'],
+                            'wellbeing_confirmed' => ['type' => 'boolean']
+                        ],
+                        'required' => ['response']
+                    ]
+                ],
+                'async' => false
+            ],
+
+            [
+                'type' => 'function',
+                'messages' => $silentToolMessages,
+                'function' => [
+                    'name' => 'confirmHydration',
+                    'description' => 'Nach abgeschlossener Trinkmengenabfrage aufrufen.',
+                    'parameters' => [
+                        'type' => 'object',
+                        'properties' => [
+                            'response' => ['type' => 'string']
+                        ],
+                        'required' => ['response']
+                    ]
+                ],
+                'async' => false
+            ]
+        ];
+
+        $payload = [
+            'assistantId' => VAPI_ASSISTANT_ID,
+            'phoneNumberId' => VAPI_PHONE_ID,
+
+            'assistantOverrides' => [
+                'firstMessage' =>
+                "Guten Tag " . $name . "! "
+                    . "Hier ist die Dschuljana Kär Telefonbetreuung. "
+                    . "Vielen Dank, dass Sie unseren Service ausprobieren. "
+                    . "Dies ist ausdrücklich ein Testanruf. "
+                    . "Im Falle von geäußerten Beschwerden werden keine echten Notfallkontakte benachrichtigt. "
+                    . "Wie geht es Ihnen heute?",
+
+                'transcriber' => [
+                    'provider' => 'deepgram',
+                    'model' => 'nova-2',
+                    'language' => 'de',
+                    'endpointing' => 150
+                ],
+
+                'startSpeakingPlan' => [
+                    'waitSeconds' => 0.1,
+                    'smartEndpointingEnabled' => true
+                ],
+
+                'responseDelaySeconds' => 0.1,
+                'backchannelingEnabled' => false,
+                'endCallPhrases' => [],
+                'endCallFunctionEnabled' => true,
+
+                'model' => [
+                    'provider' => 'azure-openai',
+                    'model' => 'gpt-5.4-mini',
+                    'temperature' => 0.0,
+                    'maxTokens' => 250,
+
+                    'messages' => [
+                        [
+                            'role' => 'system',
+                            'content' => $systemPrompt
+                        ]
+                    ],
+
+                    'tools' => $tools
+                ],
+
+                'variableValues' => [
+                    'testCall' => 'true',
+                    'testCallId' => (string)$testCallDbId,
+                    'testName' => $name,
+                    'testMedication' => $medication,
+                    'testEmail' => $email
+                ]
+            ],
+
+            'customer' => [
+                'number' => $phone
+            ],
+
+            'metadata' => [
+                'testCall' => true,
+                'testCallId' => (string)$testCallDbId,
                 'testName' => $name,
                 'testMedication' => $medication,
                 'testEmail' => $email
             ]
-        ],
+        ];
 
-        'customer' => [
-            'number' => $phone
-        ],
+        $ch = curl_init('https://api.vapi.ai/call/phone');
 
-        'metadata' => [
-            'testCall' => true,
-            'testName' => $name,
-            'testMedication' => $medication,
-            'testEmail' => $email
-        ]
-    ];
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($payload),
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
+                'Content-Type: application/json'
+            ],
+            CURLOPT_TIMEOUT => 30
+        ]);
 
-    $ch = curl_init('https://api.vapi.ai/call/phone');
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
 
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($payload),
-        CURLOPT_HTTPHEADER => [
-            'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
-            'Content-Type: application/json'
-        ],
-        CURLOPT_TIMEOUT => 30
-    ]);
+        curl_close($ch);
 
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $curlError = curl_error($ch);
+        if ($httpCode === 201) {
+            $responseData = json_decode($response, true);
+            $vapiCallId = $responseData['id'] ?? null;
 
-    curl_close($ch);
+            if (!$vapiCallId) {
+                error_log(
+                    "VAPI TEST CALL ERROR: Keine Call-ID in der Antwort | "
+                        . $response
+                );
 
-    if ($httpCode === 201) {
-        error_log("VAPI TEST CALL STARTED: " . $response);
-        return true;
+                return false;
+            }
+
+            error_log("VAPI TEST CALL STARTED: " . $vapiCallId);
+
+            return $vapiCallId;
+        }
+
+        error_log(
+            "VAPI TEST CALL ERROR: HTTP "
+                . $httpCode
+                . " | cURL: "
+                . $curlError
+                . " | Response: "
+                . $response
+        );
+
+        return false;
     }
+} catch (Throwable $e) {
+    error_log("CALL MANAGER ERROR: " . $e->getMessage());
 
-    error_log(
-        "VAPI TEST CALL ERROR: HTTP "
-            . $httpCode
-            . " | cURL: "
-            . $curlError
-            . " | Response: "
-            . $response
-    );
+    http_response_code(500);
 
-    return false;
+    echo json_encode([
+        "success" => false,
+        "message" => "Interner Serverfehler."
+    ]);
 }
