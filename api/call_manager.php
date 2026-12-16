@@ -104,36 +104,111 @@ try {
                     exit;
                 }
 
+
             case 'test_call':
+
+                // Rate-Limit: maximal 2 Testanrufe pro Stunde
                 checkRateLimit(
                     'landingpage_test_call',
                     2,
                     3600
                 );
 
-                if ($directPhoneNumber) {
-                    executeDirectTestCall($directPhoneNumber);
+                // 1. POST-Daten entgegennehmen
+                $testPhone = trim($_POST['phone_number'] ?? '');
+                $testName = trim($_POST['name'] ?? '');
+                $testMedication = trim($_POST['medication'] ?? '');
+                $testEmail = trim($_POST['email'] ?? '');
+
+                // 2. Pflichtfelder prüfen
+                if (
+                    $testPhone === '' ||
+                    $testName === '' ||
+                    $testMedication === '' ||
+                    $testEmail === ''
+                ) {
+                    http_response_code(400);
 
                     echo json_encode([
-                        "success" => true,
-                        "message" => "Testanruf gestartet."
-                    ]);
-                    exit;
-                } else {
-                    http_response_code(400);
-                    echo json_encode([
                         "success" => false,
-                        "message" => "Keine Telefonnummer übergeben."
+                        "message" => "Bitte fülle alle Pflichtfelder aus."
                     ]);
+
                     exit;
                 }
 
-            default:
-                http_response_code(400);
+                // 3. E-Mail validieren
+                if (
+                    strlen($testEmail) > 254 ||
+                    !filter_var($testEmail, FILTER_VALIDATE_EMAIL)
+                ) {
+                    http_response_code(400);
+
+                    echo json_encode([
+                        "success" => false,
+                        "message" => "Bitte gib eine gültige E-Mail-Adresse ein."
+                    ]);
+
+                    exit;
+                }
+
+                // 4. Telefonnummer bereinigen
+                $testPhone = preg_replace('/[^0-9+]/', '', $testPhone);
+
+                // Deutsche Nummer in internationales Format umwandeln
+                if (strpos($testPhone, '0') === 0) {
+                    $testPhone = '+49' . substr($testPhone, 1);
+                }
+
+                // Telefonnummer validieren
+                if (!preg_match('/^\+[1-9]\d{6,14}$/', $testPhone)) {
+                    http_response_code(400);
+
+                    echo json_encode([
+                        "success" => false,
+                        "message" => "Bitte gib eine gültige Telefonnummer ein."
+                    ]);
+
+                    exit;
+                }
+
+                // 5. Name und Medikation zusätzlich begrenzen
+                if (strlen($testName) > 150 || strlen($testMedication) > 1000) {
+                    http_response_code(400);
+
+                    echo json_encode([
+                        "success" => false,
+                        "message" => "Name oder Medikation ist zu lang."
+                    ]);
+
+                    exit;
+                }
+
+                // 6. Testanruf über Vapi starten
+                $callStarted = executeDirectTestCall(
+                    $testPhone,
+                    $testName,
+                    $testMedication,
+                    $testEmail
+                );
+
+                // 7. Ergebnis zurückgeben
+                if (!$callStarted) {
+                    http_response_code(500);
+
+                    echo json_encode([
+                        "success" => false,
+                        "message" => "Der Testanruf konnte nicht gestartet werden."
+                    ]);
+
+                    exit;
+                }
+
                 echo json_encode([
-                    "success" => false,
-                    "message" => "Aktion nicht erkannt."
+                    "success" => true,
+                    "message" => "Der Testanruf wurde gestartet."
                 ]);
+
                 exit;
         }
     }
@@ -1247,35 +1322,166 @@ function updateCallStatus(
 // DIREKTER TESTANRUF
 // ==================================================
 
-function executeDirectTestCall($phone)
+
+
+function executeDirectTestCall($phone, $name, $medication, $email)
 {
-    $systemPrompt = "Du bist ein freundlicher Test-Assistent. Sieze den Angerufenen, verabschiede dich höflich mit 'Auf Wiederhören!' und rufe sofort endCall auf.";
+    $systemPrompt = <<<PROMPT
+Du bist die freundliche und empathische telefonische Assistenz von GiulianaCARE.
+
+WICHTIG:
+Dies ist ausdrücklich ein TESTANRUF.
+Informiere den Gesprächspartner darüber, dass es sich um einen Test handelt.
+Es werden während dieses Testanrufs KEINE echten Notfallkontakte benachrichtigt.
+Alle Beschwerden und Notfälle werden ausschließlich simuliert und für die Testauswertung dokumentiert.
+
+Gesprächsregeln:
+1. Sieze den Gesprächspartner immer.
+2. Stelle immer nur eine Frage gleichzeitig.
+3. Warte nach jeder Frage auf die Antwort.
+4. Unterbrich den Gesprächspartner nicht.
+5. Führe das Gespräch freundlich, empathisch und professionell.
+6. Überspringe keine Pflichtabfrage.
+
+GESPRÄCHSABLAUF:
+
+START - BEGRUEßUNG:
+Starte mit: "Vielen Dank, dass Sie die Dschuljana Kär Telefonbetreuung ausprobieren."
+
+PHASE 1 – WOHLBEFINDEN:
+Frage nach dem Wohlbefinden und warte auf die Antwort.
+
+PHASE 2 – BESCHWERDEN:
+Wenn Beschwerden oder Unwohlsein geäußert werden:
+- Rufe sofort reportIncident auf.
+- Stelle anschließend gezielte Rückfragen.
+- Sage ausdrücklich, dass die Notfallbenachrichtigung in diesem Test nur simuliert wird.
+- Empfiehl bei akuten oder lebensbedrohlichen Symptomen, sofort eins eins zwei zu wählen.
+
+PHASE 3 – MEDIKAMENTE:
+Frage:
+"Haben Sie heute Ihre Medikamente eingenommen?"
+
+Die beim Test hinterlegte Medikation lautet:
+{$medication}
+
+Frage bei Bedarf nach Medikamenten, Menge und Einnahmezeitpunkt.
+Passe deine Formulierung bei der Abfrage der Medikationsangabe an.
+Rufe anschließend confirmMedication auf.
+Warte auf die Tool-Antwort.
+
+PHASE 4 – TRINKMENGE:
+Erst nach erfolgreicher Bestätigung der Medikamentenabfrage:
+"Haben Sie heute schon ausreichend getrunken?"
+
+Warte auf die Antwort und rufe anschließend confirmHydration auf.
+Warte auf die Tool-Antwort.
+
+PHASE 5 – ABSCHLUSS:
+Beende das Gespräch erst nach erfolgreicher Bestätigung beider Pflichtabfragen.
+Verwende ausdrücklich "Auf Wiederhören".
+Verwende niemals "Auf Wiedersehen".
+
+PROMPT;
+
+    $silentToolMessages = [
+        ['type' => 'request-start', 'content' => ''],
+        ['type' => 'request-response-delayed', 'content' => '']
+    ];
+
+    $tools = [
+        ['type' => 'endCall'],
+
+        [
+            'type' => 'function',
+            'messages' => $silentToolMessages,
+            'function' => [
+                'name' => 'reportIncident',
+                'description' => 'Bei Beschwerden oder Unwohlsein aufrufen.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'reason' => ['type' => 'string'],
+                        'severity' => [
+                            'type' => 'string',
+                            'enum' => ['mild', 'severe']
+                        ]
+                    ],
+                    'required' => ['reason', 'severity']
+                ]
+            ],
+            'async' => false
+        ],
+
+        [
+            'type' => 'function',
+            'messages' => $silentToolMessages,
+            'function' => [
+                'name' => 'confirmMedication',
+                'description' => 'Nach abgeschlossener Medikamentenabfrage aufrufen.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'response' => ['type' => 'string'],
+                        'wellbeing_confirmed' => ['type' => 'boolean']
+                    ],
+                    'required' => ['response']
+                ]
+            ],
+            'async' => false
+        ],
+
+        [
+            'type' => 'function',
+            'messages' => $silentToolMessages,
+            'function' => [
+                'name' => 'confirmHydration',
+                'description' => 'Nach abgeschlossener Trinkmengenabfrage aufrufen.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'response' => ['type' => 'string']
+                    ],
+                    'required' => ['response']
+                ]
+            ],
+            'async' => false
+        ]
+    ];
 
     $payload = [
         'assistantId' => VAPI_ASSISTANT_ID,
         'phoneNumberId' => VAPI_PHONE_ID,
 
         'assistantOverrides' => [
-            'firstMessage' => "Guten Tag! Dies ist ein Testanruf.",
+            'firstMessage' =>
+            "Guten Tag! Hier ist GiulianaCARE. "
+                . "Dies ist ein Testanruf unserer Telefonbetreuung. "
+                . "In diesem Gespräch werden keine echten Notfallkontakte benachrichtigt. "
+                . "Wir simulieren den Ablauf. Wie geht es Ihnen heute?",
+
             'transcriber' => [
                 'provider' => 'deepgram',
                 'model' => 'nova-2',
                 'language' => 'de',
                 'endpointing' => 150
             ],
+
             'startSpeakingPlan' => [
                 'waitSeconds' => 0.1,
                 'smartEndpointingEnabled' => true
             ],
+
             'responseDelaySeconds' => 0.1,
             'backchannelingEnabled' => false,
-            'endCallPhrases' => ["Auf Wiederhören!", "Auf Wiederhören."],
+            'endCallPhrases' => [],
             'endCallFunctionEnabled' => true,
 
             'model' => [
                 'provider' => 'azure-openai',
                 'model' => 'gpt-5.4-mini',
-                'maxTokens' => 150,
+                'temperature' => 0.0,
+                'maxTokens' => 250,
 
                 'messages' => [
                     [
@@ -1283,26 +1489,62 @@ function executeDirectTestCall($phone)
                         'content' => $systemPrompt
                     ]
                 ],
-                'tools' => [
-                    ['type' => 'endCall']
-                ]
+
+                'tools' => $tools
+            ],
+
+            'variableValues' => [
+                'testCall' => 'true',
+                'testName' => $name,
+                'testMedication' => $medication,
+                'testEmail' => $email
             ]
         ],
 
         'customer' => [
             'number' => $phone
+        ],
+
+        'metadata' => [
+            'testCall' => true,
+            'testName' => $name,
+            'testMedication' => $medication,
+            'testEmail' => $email
         ]
     ];
 
     $ch = curl_init('https://api.vapi.ai/call/phone');
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
-        'Content-Type: application/json'
+
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($payload),
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
+            'Content-Type: application/json'
+        ],
+        CURLOPT_TIMEOUT => 30
     ]);
 
-    curl_exec($ch);
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+
     curl_close($ch);
+
+    if ($httpCode === 201) {
+        error_log("VAPI TEST CALL STARTED: " . $response);
+        return true;
+    }
+
+    error_log(
+        "VAPI TEST CALL ERROR: HTTP "
+            . $httpCode
+            . " | cURL: "
+            . $curlError
+            . " | Response: "
+            . $response
+    );
+
+    return false;
 }

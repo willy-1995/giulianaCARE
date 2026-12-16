@@ -10,6 +10,7 @@ const COUNTRY_CODES = [
 const TestCallForm: React.FC = () => {
   const [name, setName] = useState("");
   const [medication, setMedication] = useState("");
+  const [email, setEmail] = useState("");
   const [selectedCountry, setSelectedCountry] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
   const [loading, setLoading] = useState(false);
@@ -53,7 +54,8 @@ const TestCallForm: React.FC = () => {
 
   const handleTestCall = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phoneNumber || !name.trim() || !medication.trim()) return;
+    if (!phoneNumber || !name.trim() || !medication.trim() || !email.trim())
+      return;
 
     setLoading(true);
     setStatusMessage("Anruf wird vorbereitet...");
@@ -64,6 +66,7 @@ const TestCallForm: React.FC = () => {
         phone_number: phoneNumber,
         name: name.trim(),
         medication: medication.trim(),
+        email: email.trim(),
       });
 
       const response = await fetch(`${API_BASE}/api/call_manager.php`, {
@@ -90,57 +93,133 @@ const TestCallForm: React.FC = () => {
   return (
     <div
       className="test-call-container"
-      style={{ maxWidth: "400px", margin: "20px auto", textAlign: "center" }}
+      style={{
+        maxWidth: "400px",
+        maxHeight: "80vh",
+        overflowY: "auto",
+        margin: "20px auto",
+        textAlign: "center",
+      }}
     >
       <h2>Probiere unsere Telefon-KI aus</h2>
       <p>Trage deine Daten ein und lass dich sofort anrufen.</p>
+      <p>
+        Deine Daten werden ausschließlch für den Testanruf sowie die
+        Gesprächsauswertung verwendet.
+      </p>
 
       <form
         onSubmit={handleTestCall}
-        style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "20px",
+          textAlign: "left",
+        }}
       >
-        <input
-          type="text"
-          placeholder="Dein Name (z. B. Herr Müller)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={isLocked || loading}
-          required
-        />
-
-        <input
-          type="text"
-          placeholder="Zusatzinfo / Medikation (z. B. 2 Gläser Wasser)"
-          value={medication}
-          onChange={(e) => setMedication(e.target.value)}
-          disabled={isLocked || loading}
-          required
-        />
-
-        <select
-          value={selectedCountry}
-          onChange={handleCountryChange}
-          disabled={isLocked || loading}
-          required
+        <label
+          style={{
+            textAlign: "left",
+            alignItems: "flex-start",
+            display: "flex",
+            flexDirection: "column",
+          }}
         >
-          <option value="" disabled hidden>
-            Bitte Ländervorwahl wählen...
-          </option>
-          {COUNTRY_CODES.map((country) => (
-            <option key={country.code} value={country.code}>
-              {country.label}
-            </option>
-          ))}
-        </select>
+          Dein Name (Vor- und Nachname)
+          <input
+            type="text"
+            placeholder="Dein Name (z. B. Herr Müller)"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={isLocked || loading}
+            required
+          />
+        </label>
 
-        <input
-          type="tel"
-          placeholder="Telefonnummer"
-          value={phoneNumber}
-          onChange={(e) => setPhoneNumber(e.target.value)}
-          disabled={isLocked || loading || !selectedCountry}
-          required
-        />
+        <label
+          style={{
+            textAlign: "left",
+            alignItems: "flex-start",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          Zusatzinformation/ Medikation
+          <input
+            type="text"
+            placeholder="Zusatzinfo / Medikation (z. B. 2 Gläser Wasser)"
+            value={medication}
+            onChange={(e) => setMedication(e.target.value)}
+            disabled={isLocked || loading}
+            required
+          />
+        </label>
+
+        <label
+          style={{
+            textAlign: "left",
+            alignItems: "flex-start",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          Deine Vorwahl
+          <select
+            value={selectedCountry}
+            onChange={handleCountryChange}
+            disabled={isLocked || loading}
+            required
+          >
+            <option value="" disabled hidden>
+              Bitte Ländervorwahl wählen...
+            </option>
+            {COUNTRY_CODES.map((country) => (
+              <option key={country.code} value={country.code}>
+                {country.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label
+          style={{
+            textAlign: "left",
+            alignItems: "flex-start",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          Deine Telefonnummer (Vorwahl wird automatisch hinzugefügt)
+          <input
+            type="tel"
+            placeholder="Telefonnummer"
+            value={phoneNumber}
+            onChange={(e) => setPhoneNumber(e.target.value)}
+            disabled={isLocked || loading || !selectedCountry}
+            required
+          />
+        </label>
+
+        <label
+          style={{
+            textAlign: "left",
+            alignItems: "flex-start",
+            display: "flex",
+            flexDirection: "column",
+          }}
+        >
+          Deine E-Mail-Adresse (dorthin schicken wir die Gesprächsauswertung)
+          <input
+            type="email"
+            placeholder="E-Mail-Adresse"
+            value={email}
+            onChange={(e) => setEmail(e.target.value.slice(0, 254))}
+            maxLength={254}
+            autoComplete="email"
+            disabled={isLocked || loading}
+            required
+          />
+        </label>
 
         <button
           type="submit"
@@ -151,7 +230,8 @@ const TestCallForm: React.FC = () => {
             !phoneNumber ||
             !selectedCountry ||
             !name.trim() ||
-            !medication.trim()
+            !medication.trim() ||
+            !email.trim()
           }
           style={{
             cursor:
@@ -159,7 +239,8 @@ const TestCallForm: React.FC = () => {
               loading ||
               !selectedCountry ||
               !name.trim() ||
-              !medication.trim()
+              !medication.trim() ||
+              !email.trim()
                 ? "not-allowed"
                 : "pointer",
           }}
