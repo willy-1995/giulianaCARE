@@ -101,11 +101,18 @@ const TestCallForm: React.FC = () => {
         textAlign: "center",
       }}
     >
-      <h2>Probiere unsere Telefon-KI aus</h2>
-      <p>Trage deine Daten ein und lass dich sofort anrufen.</p>
+      <h2
+        style={{
+          marginBottom: "20px",
+          textAlign: "center",
+        }}
+      >
+        Probiere die giulianaCARE Telefonbetreuung live aus
+      </h2>
       <p>
-        Deine Daten werden ausschließlch für den Testanruf sowie die
-        Gesprächsauswertung verwendet.
+        Wir verwenden Deine Daten ausschließlich für den Testanruf und dessen
+        Auswertung. Die Daten werden innerhalb von 24 Stunden vollständig
+        gelöscht!
       </p>
 
       <form
@@ -133,6 +140,9 @@ const TestCallForm: React.FC = () => {
             onChange={(e) => setName(e.target.value)}
             disabled={isLocked || loading}
             required
+            style={{
+              width: "90%",
+            }}
           />
         </label>
 
@@ -152,6 +162,9 @@ const TestCallForm: React.FC = () => {
             onChange={(e) => setMedication(e.target.value)}
             disabled={isLocked || loading}
             required
+            style={{
+              width: "90%",
+            }}
           />
         </label>
 
@@ -169,6 +182,9 @@ const TestCallForm: React.FC = () => {
             onChange={handleCountryChange}
             disabled={isLocked || loading}
             required
+            style={{
+              width: "97%",
+            }}
           >
             <option value="" disabled hidden>
               Bitte Ländervorwahl wählen...
@@ -197,6 +213,9 @@ const TestCallForm: React.FC = () => {
             onChange={(e) => setPhoneNumber(e.target.value)}
             disabled={isLocked || loading || !selectedCountry}
             required
+            style={{
+              width: "90%",
+            }}
           />
         </label>
 
@@ -218,6 +237,9 @@ const TestCallForm: React.FC = () => {
             autoComplete="email"
             disabled={isLocked || loading}
             required
+            style={{
+              width: "90%",
+            }}
           />
         </label>
 
