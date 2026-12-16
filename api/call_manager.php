@@ -9,6 +9,248 @@ ini_set('error_log', __DIR__ . '/my_php_errors.log');
 
 header("Content-Type: application/json; charset=UTF-8");
 
+function executeDirectTestCall($phone, $name, $medication, $email, $testCallDbId)
+{
+    $systemPrompt = <<<PROMPT
+Du bist die freundliche und empathische telefonische Assistenz von GiulianaCARE.
+
+WICHTIG:
+Dies ist ausdrücklich ein TESTANRUF.
+Informiere den Gesprächspartner darüber, dass es sich um einen Test handelt.
+Es werden während dieses Testanrufs KEINE echten Notfallkontakte benachrichtigt.
+Alle Beschwerden und Notfälle werden ausschließlich simuliert und für die Testauswertung dokumentiert.
+
+Gesprächsregeln:
+1. Sieze den Gesprächspartner immer.
+2. Stelle immer nur eine Frage gleichzeitig.
+3. Warte nach jeder Frage auf die Antwort.
+4. Unterbrich den Gesprächspartner nicht.
+5. Führe das Gespräch freundlich, empathisch und professionell.
+6. Überspringe keine Pflichtabfrage.
+
+GESPRÄCHSABLAUF:
+
+START - BEGRUEßUNG:
+Starte mit: "Vielen Dank, dass Sie die Dschuljana Kär Telefonbetreuung ausprobieren."
+
+PHASE 1 – WOHLBEFINDEN:
+Frage nach dem Wohlbefinden und warte auf die Antwort.
+
+PHASE 2 – BESCHWERDEN:
+Wenn Beschwerden oder Unwohlsein geäußert werden:
+- Rufe sofort reportIncident auf.
+- Stelle anschließend gezielte Rückfragen.
+- Sage ausdrücklich, dass die Notfallbenachrichtigung in diesem Test nur simuliert wird.
+- Empfiehl bei akuten oder lebensbedrohlichen Symptomen, sofort eins eins zwei zu wählen.
+
+PHASE 3 – MEDIKAMENTE:
+Frage:
+"Haben Sie heute Ihre Medikamente eingenommen?"
+
+Die beim Test hinterlegte Medikation lautet:
+{$medication}
+
+Frage bei Bedarf nach Medikamenten, Menge und Einnahmezeitpunkt.
+Passe deine Formulierung bei der Abfrage der Medikationsangabe an.
+Rufe anschließend confirmMedication auf.
+Warte auf die Tool-Antwort.
+
+PHASE 4 – TRINKMENGE:
+Erst nach erfolgreicher Bestätigung der Medikamentenabfrage:
+"Haben Sie heute schon ausreichend getrunken?"
+
+Warte auf die Antwort und rufe anschließend confirmHydration auf.
+Warte auf die Tool-Antwort.
+
+PHASE 5 – ABSCHLUSS:
+Beende das Gespräch erst nach erfolgreicher Bestätigung beider Pflichtabfragen.
+Verwende ausdrücklich "Auf Wiederhören".
+Verwende niemals "Auf Wiedersehen".
+
+PROMPT;
+
+    $silentToolMessages = [
+        ['type' => 'request-start', 'content' => ''],
+        ['type' => 'request-response-delayed', 'content' => '']
+    ];
+
+    $tools = [
+        ['type' => 'endCall'],
+
+        [
+            'type' => 'function',
+            'messages' => $silentToolMessages,
+            'function' => [
+                'name' => 'reportIncident',
+                'description' => 'Bei Beschwerden oder Unwohlsein aufrufen.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'reason' => ['type' => 'string'],
+                        'severity' => [
+                            'type' => 'string',
+                            'enum' => ['mild', 'severe']
+                        ]
+                    ],
+                    'required' => ['reason', 'severity']
+                ]
+            ],
+            'async' => false
+        ],
+
+        [
+            'type' => 'function',
+            'messages' => $silentToolMessages,
+            'function' => [
+                'name' => 'confirmMedication',
+                'description' => 'Nach abgeschlossener Medikamentenabfrage aufrufen.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'response' => ['type' => 'string'],
+                        'wellbeing_confirmed' => ['type' => 'boolean']
+                    ],
+                    'required' => ['response']
+                ]
+            ],
+            'async' => false
+        ],
+
+        [
+            'type' => 'function',
+            'messages' => $silentToolMessages,
+            'function' => [
+                'name' => 'confirmHydration',
+                'description' => 'Nach abgeschlossener Trinkmengenabfrage aufrufen.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'response' => ['type' => 'string']
+                    ],
+                    'required' => ['response']
+                ]
+            ],
+            'async' => false
+        ]
+    ];
+
+    $payload = [
+        'assistantId' => VAPI_ASSISTANT_ID,
+        'phoneNumberId' => VAPI_PHONE_ID,
+
+        'assistantOverrides' => [
+            'firstMessage' =>
+            "Guten Tag " . $name . "! "
+                . "Hier ist die Dschuljana Kär Telefonbetreuung. "
+                . "Vielen Dank, dass Sie unseren Service ausprobieren. "
+                . "Dies ist ausdrücklich ein Testanruf. "
+                . "Im Falle von geäußerten Beschwerden werden keine echten Notfallkontakte benachrichtigt. "
+                . "Wie geht es Ihnen heute?",
+
+            'transcriber' => [
+                'provider' => 'deepgram',
+                'model' => 'nova-2',
+                'language' => 'de',
+                'endpointing' => 150
+            ],
+
+            'startSpeakingPlan' => [
+                'waitSeconds' => 0.1,
+                'smartEndpointingEnabled' => true
+            ],
+
+            'responseDelaySeconds' => 0.1,
+            'backchannelingEnabled' => false,
+            'endCallPhrases' => [],
+            'endCallFunctionEnabled' => true,
+
+            'model' => [
+                'provider' => 'azure-openai',
+                'model' => 'gpt-5.4-mini',
+                'temperature' => 0.0,
+                'maxTokens' => 250,
+
+                'messages' => [
+                    [
+                        'role' => 'system',
+                        'content' => $systemPrompt
+                    ]
+                ],
+
+                'tools' => $tools
+            ],
+
+            'variableValues' => [
+                'testCall' => 'true',
+                'testCallId' => (string)$testCallDbId,
+                'testName' => $name,
+                'testMedication' => $medication,
+                'testEmail' => $email
+            ]
+        ],
+
+        'customer' => [
+            'number' => $phone
+        ],
+
+        'metadata' => [
+            'testCall' => true,
+            'testCallId' => (string)$testCallDbId,
+            'testName' => $name,
+            'testMedication' => $medication,
+            'testEmail' => $email
+        ]
+    ];
+
+    $ch = curl_init('https://api.vapi.ai/call/phone');
+
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode($payload),
+        CURLOPT_HTTPHEADER => [
+            'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
+            'Content-Type: application/json'
+        ],
+        CURLOPT_TIMEOUT => 30
+    ]);
+
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+
+    curl_close($ch);
+
+    if ($httpCode === 201) {
+        $responseData = json_decode($response, true);
+        $vapiCallId = $responseData['id'] ?? null;
+
+        if (!$vapiCallId) {
+            error_log(
+                "VAPI TEST CALL ERROR: Keine Call-ID in der Antwort | "
+                    . $response
+            );
+
+            return false;
+        }
+
+        error_log("VAPI TEST CALL STARTED: " . $vapiCallId);
+
+        return $vapiCallId;
+    }
+
+    error_log(
+        "VAPI TEST CALL ERROR: HTTP "
+            . $httpCode
+            . " | cURL: "
+            . $curlError
+            . " | Response: "
+            . $response
+    );
+
+    return false;
+}
+
 try {
     // Config & Database laden
     require_once __DIR__ . "/config.php";
@@ -1733,247 +1975,7 @@ PROMPT;
 
 
 
-    function executeDirectTestCall($phone, $name, $medication, $email, $testCallDbId)
-    {
-        $systemPrompt = <<<PROMPT
-Du bist die freundliche und empathische telefonische Assistenz von GiulianaCARE.
 
-WICHTIG:
-Dies ist ausdrücklich ein TESTANRUF.
-Informiere den Gesprächspartner darüber, dass es sich um einen Test handelt.
-Es werden während dieses Testanrufs KEINE echten Notfallkontakte benachrichtigt.
-Alle Beschwerden und Notfälle werden ausschließlich simuliert und für die Testauswertung dokumentiert.
-
-Gesprächsregeln:
-1. Sieze den Gesprächspartner immer.
-2. Stelle immer nur eine Frage gleichzeitig.
-3. Warte nach jeder Frage auf die Antwort.
-4. Unterbrich den Gesprächspartner nicht.
-5. Führe das Gespräch freundlich, empathisch und professionell.
-6. Überspringe keine Pflichtabfrage.
-
-GESPRÄCHSABLAUF:
-
-START - BEGRUEßUNG:
-Starte mit: "Vielen Dank, dass Sie die Dschuljana Kär Telefonbetreuung ausprobieren."
-
-PHASE 1 – WOHLBEFINDEN:
-Frage nach dem Wohlbefinden und warte auf die Antwort.
-
-PHASE 2 – BESCHWERDEN:
-Wenn Beschwerden oder Unwohlsein geäußert werden:
-- Rufe sofort reportIncident auf.
-- Stelle anschließend gezielte Rückfragen.
-- Sage ausdrücklich, dass die Notfallbenachrichtigung in diesem Test nur simuliert wird.
-- Empfiehl bei akuten oder lebensbedrohlichen Symptomen, sofort eins eins zwei zu wählen.
-
-PHASE 3 – MEDIKAMENTE:
-Frage:
-"Haben Sie heute Ihre Medikamente eingenommen?"
-
-Die beim Test hinterlegte Medikation lautet:
-{$medication}
-
-Frage bei Bedarf nach Medikamenten, Menge und Einnahmezeitpunkt.
-Passe deine Formulierung bei der Abfrage der Medikationsangabe an.
-Rufe anschließend confirmMedication auf.
-Warte auf die Tool-Antwort.
-
-PHASE 4 – TRINKMENGE:
-Erst nach erfolgreicher Bestätigung der Medikamentenabfrage:
-"Haben Sie heute schon ausreichend getrunken?"
-
-Warte auf die Antwort und rufe anschließend confirmHydration auf.
-Warte auf die Tool-Antwort.
-
-PHASE 5 – ABSCHLUSS:
-Beende das Gespräch erst nach erfolgreicher Bestätigung beider Pflichtabfragen.
-Verwende ausdrücklich "Auf Wiederhören".
-Verwende niemals "Auf Wiedersehen".
-
-PROMPT;
-
-        $silentToolMessages = [
-            ['type' => 'request-start', 'content' => ''],
-            ['type' => 'request-response-delayed', 'content' => '']
-        ];
-
-        $tools = [
-            ['type' => 'endCall'],
-
-            [
-                'type' => 'function',
-                'messages' => $silentToolMessages,
-                'function' => [
-                    'name' => 'reportIncident',
-                    'description' => 'Bei Beschwerden oder Unwohlsein aufrufen.',
-                    'parameters' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'reason' => ['type' => 'string'],
-                            'severity' => [
-                                'type' => 'string',
-                                'enum' => ['mild', 'severe']
-                            ]
-                        ],
-                        'required' => ['reason', 'severity']
-                    ]
-                ],
-                'async' => false
-            ],
-
-            [
-                'type' => 'function',
-                'messages' => $silentToolMessages,
-                'function' => [
-                    'name' => 'confirmMedication',
-                    'description' => 'Nach abgeschlossener Medikamentenabfrage aufrufen.',
-                    'parameters' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'response' => ['type' => 'string'],
-                            'wellbeing_confirmed' => ['type' => 'boolean']
-                        ],
-                        'required' => ['response']
-                    ]
-                ],
-                'async' => false
-            ],
-
-            [
-                'type' => 'function',
-                'messages' => $silentToolMessages,
-                'function' => [
-                    'name' => 'confirmHydration',
-                    'description' => 'Nach abgeschlossener Trinkmengenabfrage aufrufen.',
-                    'parameters' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'response' => ['type' => 'string']
-                        ],
-                        'required' => ['response']
-                    ]
-                ],
-                'async' => false
-            ]
-        ];
-
-        $payload = [
-            'assistantId' => VAPI_ASSISTANT_ID,
-            'phoneNumberId' => VAPI_PHONE_ID,
-
-            'assistantOverrides' => [
-                'firstMessage' =>
-                "Guten Tag " . $name . "! "
-                    . "Hier ist die Dschuljana Kär Telefonbetreuung. "
-                    . "Vielen Dank, dass Sie unseren Service ausprobieren. "
-                    . "Dies ist ausdrücklich ein Testanruf. "
-                    . "Im Falle von geäußerten Beschwerden werden keine echten Notfallkontakte benachrichtigt. "
-                    . "Wie geht es Ihnen heute?",
-
-                'transcriber' => [
-                    'provider' => 'deepgram',
-                    'model' => 'nova-2',
-                    'language' => 'de',
-                    'endpointing' => 150
-                ],
-
-                'startSpeakingPlan' => [
-                    'waitSeconds' => 0.1,
-                    'smartEndpointingEnabled' => true
-                ],
-
-                'responseDelaySeconds' => 0.1,
-                'backchannelingEnabled' => false,
-                'endCallPhrases' => [],
-                'endCallFunctionEnabled' => true,
-
-                'model' => [
-                    'provider' => 'azure-openai',
-                    'model' => 'gpt-5.4-mini',
-                    'temperature' => 0.0,
-                    'maxTokens' => 250,
-
-                    'messages' => [
-                        [
-                            'role' => 'system',
-                            'content' => $systemPrompt
-                        ]
-                    ],
-
-                    'tools' => $tools
-                ],
-
-                'variableValues' => [
-                    'testCall' => 'true',
-                    'testCallId' => (string)$testCallDbId,
-                    'testName' => $name,
-                    'testMedication' => $medication,
-                    'testEmail' => $email
-                ]
-            ],
-
-            'customer' => [
-                'number' => $phone
-            ],
-
-            'metadata' => [
-                'testCall' => true,
-                'testCallId' => (string)$testCallDbId,
-                'testName' => $name,
-                'testMedication' => $medication,
-                'testEmail' => $email
-            ]
-        ];
-
-        $ch = curl_init('https://api.vapi.ai/call/phone');
-
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => json_encode($payload),
-            CURLOPT_HTTPHEADER => [
-                'Authorization: Bearer ' . VAPI_PRIVATE_KEY,
-                'Content-Type: application/json'
-            ],
-            CURLOPT_TIMEOUT => 30
-        ]);
-
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-
-        curl_close($ch);
-
-        if ($httpCode === 201) {
-            $responseData = json_decode($response, true);
-            $vapiCallId = $responseData['id'] ?? null;
-
-            if (!$vapiCallId) {
-                error_log(
-                    "VAPI TEST CALL ERROR: Keine Call-ID in der Antwort | "
-                        . $response
-                );
-
-                return false;
-            }
-
-            error_log("VAPI TEST CALL STARTED: " . $vapiCallId);
-
-            return $vapiCallId;
-        }
-
-        error_log(
-            "VAPI TEST CALL ERROR: HTTP "
-                . $httpCode
-                . " | cURL: "
-                . $curlError
-                . " | Response: "
-                . $response
-        );
-
-        return false;
-    }
 } catch (Throwable $e) {
     error_log("CALL MANAGER ERROR: " . $e->getMessage());
 
