@@ -323,7 +323,7 @@ function TeleCare() {
           <div className="working-card card">
             <h2>2. Tägliche Anrufe</h2>
             <p>
-              Die zu betreuende Person kriegt täglich bis zu 3 Anrufe, in
+              Die zu betreuende Person erhält täglich bis zu 3 Anrufe, in
               welchem nach dem Wohlbefinden gefragt oder an Wichtiges erinnert
               wird.
             </p>
@@ -331,16 +331,17 @@ function TeleCare() {
           <div className="working-card card">
             <h2>3. Kontaktiert Angehörige</h2>
             <p>
-              Wird Unwohlsein geäußert oder es geht niemand ran? Du erhältst
-              sofort eine Nachricht per SMS und E-Mail.
+              Äußert die angerufene Person Unwohlsein oder geht nach mehreren
+              Versuchen nicht ans Telefon? Du erhältst sofort eine Nachricht per
+              SMS und E-Mail.
             </p>
           </div>
         </div>
         <div className="service-info-div">
           <h2>
-            Im Gegensatz zum klassischen Hausnotruf beugst Du mit {corpName}
-            Telebetreuung Ernstfällen bequem vor und kannst diese frühzeitig
-            erkennen.
+            Die {corpName} Telefonbetreuung kann Dich in der <b>präventiven</b>{" "}
+            Betreuung unterstützen und Dir zeitnahe Rückmeldungen geben, wenn es
+            deinen Liebsten mal nicht gut gehen sollte.
           </h2>
           <div className="table-div">
             <ul className="table-highlight">
@@ -384,9 +385,11 @@ function TeleCare() {
               Die Kriegs- und Nachkriegsgeneration legt besonders viel Wert auf
               Eigenständigkeit und Unabhängigkeit. Hilfsmittel als Wearables
               oder Zusatzhardware lehnt diese Generation oft ab oder hat
-              Schwierigkeiten im Umgang. Die Telefonassistenz von {corpName}
+              Schwierigkeiten im Umgang damit. Die Telefonassistenz von{" "}
+              {corpName}
               unterstützt ein selbstständiges Leben dort, wo es am schönsten
-              ist: <b>Zuhause</b>!
+              ist: <b>Zuhause</b>! Und nutzt das, was bereits vorhanden und
+              vertraut ist: das Telefon.
             </p>
             <h3>
               Entlastung für dich <FontAwesomeIcon icon={faHandshakeAngle} />
@@ -425,7 +428,7 @@ function TeleCare() {
             <h2>Sicherheit</h2>
             <div className="price"></div>
             <div className="intervall">
-              <p>{price1}</p>
+              <p>{price1}€</p>
               <span>
                 1 Anruf <br /> pro Tag
               </span>
@@ -436,7 +439,7 @@ function TeleCare() {
             <h2>Gut betreut</h2>
             <div className="price"></div>
             <div className="intervall price-highlight">
-              <p>{price2}</p>
+              <p>{price2}€</p>
               <span>
                 2 Anrufe <br /> pro Tag
               </span>
@@ -447,7 +450,7 @@ function TeleCare() {
             <h2>Rundum sorglos</h2>
             <div className="price"></div>
             <div className="intervall">
-              <p>{price3}</p>
+              <p>{price3}€</p>
               <span>
                 3 Anrufe <br /> pro Tag
               </span>
